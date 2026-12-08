@@ -5,6 +5,7 @@
 .top{min-height:62px;flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 18px;background:#fbfdfcf2;border-bottom:1px solid var(--line);z-index:2;box-shadow:0 3px 14px #173f4309}
 .brand{font-size:17px;font-weight:800;letter-spacing:.06em;color:#1d5051}.tag{font-size:12px;font-weight:650;color:#315e5d;background:#e3f0eb;border:1px solid #d4e6df;border-radius:30px;padding:8px 13px;white-space:nowrap;max-width:52%;overflow:hidden;text-overflow:ellipsis}
 .stage{position:relative;flex:1;min-height:0;touch-action:none;background:#dce8e4}.stage canvas{display:block;width:100%;height:100%;touch-action:none}
+.fade{position:absolute;inset:0;background:#0d1315;opacity:0;pointer-events:none;transition:opacity .26s ease;z-index:5}
 .hud{position:absolute;left:14px;right:14px;top:14px;display:flex;justify-content:space-between;pointer-events:none}.hud span,.hint{background:#fbfdf9ed;border:1px solid #dce9e4;border-radius:22px;padding:8px 13px;font-size:12px;font-weight:650;color:#31595a;box-shadow:0 4px 16px #173f4310;backdrop-filter:blur(10px)}
 .hint{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);white-space:nowrap;max-width:calc(100% - 28px);overflow:hidden;text-overflow:ellipsis}
 .toolbar{flex:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;padding:12px 14px 9px;background:#fbfdfc;border-top:1px solid var(--line)}
@@ -18,7 +19,7 @@
 </style></head><body>
 <div id="app">
   <header class="top"><div class="brand">网络热梗传播密码</div><div class="tag" id="mode">沉浸式数字博物馆 · 主展廊</div></header>
-  <main class="stage" id="stage">
+  <main class="stage" id="stage"><div class="fade" id="fade"></div>
     <div class="hud"><span id="location">第一人称视角 · 主走廊</span><span id="zoneTag">3D SPACE</span></div>
     <div class="hint" id="hint">单指滑动转头 · 双指张开前进 · 点击展牌进入展厅</div>
     <section class="info" id="info"><button class="close" id="closeInfo">收起</button><h3 id="infoTitle"></h3><p id="infoBody"></p></section>
@@ -194,8 +195,8 @@ function setFov(v){ if(camera.fov!==v){ camera.fov=v; camera.updateProjectionMat
 camera.rotation.order='YXZ';
 camera.position.set(-0.58,1.65,2.4);
 
-scene.add(new THREE.HemisphereLight(0xffffff,0xa8b4b3,0.62));
-const key=new THREE.DirectionalLight(0xfff5e8,0.78); key.position.set(-5,8,6); scene.add(key);
+scene.add(new THREE.HemisphereLight(0xe8f1f6,0x93a1a3,0.26));
+const key=new THREE.DirectionalLight(0xfff5e8,0.64); key.position.set(-5,8,6); scene.add(key);
 key.castShadow=true;
 key.shadow.mapSize.set(1024,1024);
 key.shadow.camera.near=0.5; key.shadow.camera.far=34;
@@ -210,8 +211,40 @@ function syncShadow(){
   key.position.copy(camera.position).add(KEY_OFF);
   key.target.position.set(camera.position.x,0,camera.position.z);
   key.target.updateMatrixWorld();
+  updateBaySpots();
 }
-const fill=new THREE.DirectionalLight(0xdbe8f5,0.30); fill.position.set(6,5,-8); scene.add(fill);
+const fill=new THREE.DirectionalLight(0xdbe8f5,0.18); fill.position.set(6,5,-8); scene.add(fill);
+
+/* 展位聚光：每跨一对凹室各配一盏，跟随相机只点亮最近的三跨。
+   23 间全开就是 46 盏灯，WebGL 直接卡死；用「移动灯组」模拟博物馆的展位照明。 */
+const BAY_SPOTS=[];
+for(let i=0;i<4;i++){
+  const s=new THREE.SpotLight(0xfff2dc,0,8.4,0.60,0.72,1.5);
+  s.castShadow=false;
+  scene.add(s); scene.add(s.target);
+  BAY_SPOTS.push(s);
+}
+function updateBaySpots(){
+  if(area!=='corridor'){
+    for(const s of BAY_SPOTS) s.intensity=0;
+    return;
+  }
+  const i0=Math.round((BAY0-camera.position.z)/BAY_STEP);
+  let n=0;
+  // 只点亮当前跨与刚走过的一跨（4 盏）。23 间全开会把移动端拖死，而且远处根本看不出差别
+  for(const i of [i0,i0-1]){
+    if(i<0||i>=NBAY) continue;
+    for(const side of [-1,1]){
+      if(n>=4) break;
+      const s=BAY_SPOTS[n++];
+      s.position.set(side*(HALF_W-1.25),2.42,BAYS[i]);
+      s.target.position.set(side*(HALF_W-0.28),1.42,BAYS[i]);
+      s.target.updateMatrixWorld();
+      s.intensity=(i===i0)?54:24;
+    }
+  }
+  for(;n<4;n++) BAY_SPOTS[n].intensity=0;
+}
 
 /* 环境贴图（给磨砂地面与金属做出柔和反射，代替 Blender 的世界光） */
 function envEquirect(){
@@ -235,11 +268,38 @@ function canvasTex(w,h,draw){
   t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
   return t;
 }
+/* 墙面竖向渐变：顶部灯带正下方最亮，往下迅速衰减 —— 模拟"洗墙光"，
+   这是不增加真实光源就能做出的博物馆明暗层次。 */
 const wallTexture=canvasTex(4,256,(g)=>{
   const lg=g.createLinearGradient(0,0,0,256);
-  lg.addColorStop(0,'#F3F0E8'); lg.addColorStop(.5,'#E9E6DC'); lg.addColorStop(1,'#CFCBC0');
+  lg.addColorStop(0,'#ffffff'); lg.addColorStop(.14,'#f7f3e9'); lg.addColorStop(.34,'#eae5d8');
+  lg.addColorStop(.62,'#dcd7c9'); lg.addColorStop(1,'#b6b2a4');
   g.fillStyle=lg; g.fillRect(0,0,4,256);
 });
+/* 水磨石地面：骨料 + 云纹 + 微磨损。
+   —— 之前的纯渐变地面是"廉价惨白"的主因，参考清单第 2 条要求的正是这个。 */
+const STONE_TEX=canvasTex(512,512,(g,w,h)=>{
+  g.fillStyle='#d2d4d1'; g.fillRect(0,0,w,h);
+  for(let i=0;i<80;i++){
+    const x=Math.random()*w, y=Math.random()*h, r=30+Math.random()*110, light=Math.random()<.5;
+    const rg=g.createRadialGradient(x,y,0,x,y,r);
+    rg.addColorStop(0, light?'rgba(255,255,255,.10)':'rgba(146,152,154,.09)');
+    rg.addColorStop(1, light?'rgba(255,255,255,0)':'rgba(146,152,154,0)');
+    g.fillStyle=rg; g.beginPath(); g.arc(x,y,r,0,7); g.fill();
+  }
+  for(let i=0;i<3600;i++){
+    const x=Math.random()*w, y=Math.random()*h, r=0.5+Math.random()*1.7, t=Math.random();
+    if(t<.52) g.fillStyle='rgba(104,110,112,'+(0.18+Math.random()*.26).toFixed(2)+')';
+    else if(t<.82) g.fillStyle='rgba(78,84,86,'+(0.15+Math.random()*.24).toFixed(2)+')';
+    else g.fillStyle='rgba(252,252,248,'+(0.55+Math.random()*.35).toFixed(2)+')';
+    g.beginPath(); g.arc(x,y,r,0,7); g.fill();
+  }
+});
+function stoneMat(rx,ry,rough){
+  const t=STONE_TEX.clone(); t.needsUpdate=true;
+  t.wrapS=t.wrapT=THREE.RepeatWrapping; t.repeat.set(rx,ry);
+  return std({map:t,roughness:rough,metalness:.04,envMapIntensity:.55});
+}
 function std(o){const m=new THREE.MeshStandardMaterial(o); m.userData.shared=true; return m;}
 function bas(o){const m=new THREE.MeshBasicMaterial(o); m.userData.shared=true; return m;}
 const MAT={
@@ -247,15 +307,16 @@ const MAT={
   wallPlain: std({color:0xe6e3da,roughness:.9,envMapIntensity:.4}),
   trim: std({color:0xf7f5ef,roughness:.3,metalness:.06,envMapIntensity:.7}),
   steel: std({color:0xc9ccd2,roughness:.22,metalness:.85}),
-  floor: std({map:canvasTex(8,256,(g)=>{
-      const lg=g.createLinearGradient(0,0,0,256);
-      lg.addColorStop(0,'#7d858e'); lg.addColorStop(.5,'#8d949d'); lg.addColorStop(1,'#a0a8b0');
-      g.fillStyle=lg; g.fillRect(0,0,8,256);
-    }),roughness:.13,metalness:.18,envMapIntensity:1.0}),
-  floorHall: std({color:0x9aa2ab,roughness:.14,metalness:.16,envMapIntensity:1.0}),
-  ceil: std({color:0xc8c3b4,roughness:.95,metalness:0,envMapIntensity:.3}),
-  glow: bas({color:0xe8f0f5}),
+  floor: stoneMat(2.1,24,.22),
+  floorHall: stoneMat(5.4,28,.20),
+  ceil: std({color:0xb4afa2,roughness:.96,metalness:0,envMapIntensity:.22}),
+  glow: bas({color:0xfff3e0}),   // 展柜内灯箱：暖白，与走廊冷白墙面拉开色温
   strip: bas({color:0xffffff}),
+  cove: bas({color:0xd6d1c3}),
+  plinth: std({color:0xded9cb,roughness:.62,metalness:.02,envMapIntensity:.5}),  // 台座石材
+  plate: std({color:0xa89563,roughness:.38,metalness:.72,envMapIntensity:.85}),  // 黄铜铭牌
+  card: std({color:0xf4f0e4,roughness:.92,metalness:0,envMapIntensity:.3}),       // 画框卡纸衬边
+  frame: std({color:0x363c42,roughness:.52,metalness:.18,envMapIntensity:.6}),    // 画框外框   // 吊顶大面：不发光，只做被照亮的凹槽底
   dark: std({color:0x2b3038,roughness:.7}),
   glass: std({color:0xdfe8ee,roughness:.05,metalness:0,transparent:true,opacity:.22}),
   seam: bas({color:0x767e86})
@@ -495,10 +556,21 @@ function drawPoster(g,w,h,d,idx,img,missing){
     // 走廊中线到侧墙仅约 3.1 m，手机竖屏 hFov 27.6° 只覆盖海报 65% 宽（≈333px），
     // 照片若按 cover 铺满，实机上永远是"半张脸"。所以图宽收到 62% 版宽、整张 contain。
     g.fillStyle='#1d2528'; g.fillRect(0,0,w,bandH);
-    g.strokeStyle='rgba(255,255,255,.05)'; g.lineWidth=1;
+    // 铺底：同一张图的放大模糊版（blur-fill）。竖图/方图 contain 后四周不留空洞
+    {
+      const tr=w/bandH, ir=img.width/img.height;
+      let sx=0,sy=0,sw=img.width,sh=img.height;
+      if(ir>tr){ sw=img.height*tr; sx=(img.width-sw)/2; }
+      else { sh=img.width/tr; sy=Math.max(0,(img.height-sh)*0.38); }
+      g.save(); g.filter='blur(30px)';
+      g.drawImage(img,sx,sy,sw,sh,-40,-30,w+80,bandH+80);
+      g.restore();
+      g.fillStyle='rgba(20,26,28,.66)'; g.fillRect(0,0,w,bandH);
+    }
+    g.strokeStyle='rgba(255,255,255,.035)'; g.lineWidth=1;
     for(let x=0;x<w;x+=32){ g.beginPath(); g.moveTo(x,0); g.lineTo(x,bandH); g.stroke(); }
     for(let y=0;y<bandH;y+=32){ g.beginPath(); g.moveTo(0,y); g.lineTo(w,y); g.stroke(); }
-    const maxW=w*0.58, maxH=282, topY=74;
+    const maxW=w*0.62, maxH=288, topY=72;
     const k=Math.min(maxW/img.width, maxH/img.height);
     const dw=Math.round(img.width*k), dh=Math.round(img.height*k);
     const dx=Math.round((w-dw)/2), dy=Math.round(topY+(maxH-dh)/2);
@@ -656,7 +728,7 @@ function buildCorridor(){
     const c=plane(1.52,62,MAT.ceil); c.rotation.x=Math.PI/2; c.position.set(s*1.94,CEIL_H,(Z_START+Z_END)/2);
   }
   // 中央光槽
-  const cove=plane(2.36,62,MAT.strip); cove.rotation.x=Math.PI/2; cove.position.set(0,CEIL_H+0.26,(Z_START+Z_END)/2);
+  const cove=plane(2.36,62,MAT.cove); cove.rotation.x=Math.PI/2; cove.position.set(0,CEIL_H+0.26,(Z_START+Z_END)/2);
   for(const s of [-1,1]){
     box(0.02,0.26,62,s*1.18,CEIL_H+0.13,(Z_START+Z_END)/2,MAT.trim);
     box(0.04,0.03,62,s*1.18,CEIL_H+0.005,(Z_START+Z_END)/2,MAT.seam);
@@ -729,8 +801,18 @@ function buildCorridor(){
         floorAO(1.1,2.5,side*(HALF_W-1.05),bz,0.85);
       }
       if(d){
-        const p=texPlane(2.33,2.60,posterTexture(d,gIdx),ix-side*0.012,1.45,bz,side>0?-Math.PI/2:Math.PI/2);
+        // 画框：卡纸衬边 + 外框四条 + 内嵌画心
+        // —— 参考清单第 3 条「画框有实体厚度、内部白色卡纸衬边」；海报是走廊的视觉主体，值得做实
+        const ry=side>0?-Math.PI/2:Math.PI/2;
+        const card=plane(2.34,2.60,MAT.card);
+        card.position.set(ix+side*0.004,1.45,bz); card.rotation.y=ry;
+        const p=texPlane(2.22,2.48,posterTexture(d,gIdx),ix-side*0.016,1.45,bz,ry);
         p.userData.gallery=gIdx; targets.push(p);
+        const FX=ix-side*0.024;
+        box(0.05,0.055,2.42,FX,2.75,bz,MAT.frame);
+        box(0.05,0.055,2.42,FX,0.15,bz,MAT.frame);
+        box(0.05,2.60,0.055,FX,1.45,bz+1.17,MAT.frame);
+        box(0.05,2.60,0.055,FX,1.45,bz-1.17,MAT.frame);
         // 门洞在地面上的反光
         floorGlow(1.95,2.66,side*(HALF_W-0.98),bz,side,new THREE.Color(d.accent).getHex(),0.30);
         // 门牌号
@@ -746,12 +828,47 @@ function buildCorridor(){
       const z=BAYS[i]-OPEN_HW-((BAY_STEP-2*OPEN_HW)/2);
       if(z<Z_END+1) continue;
       const px=side*(HALF_W-0.34);
-      box(0.56,0.32,0.56,px,0.16,z,MAT.trim);
-      box(0.50,0.56,0.50,px,0.60,z,MAT.glass);
-      box(0.58,0.03,0.58,px,0.90,z,MAT.trim);
-      box(0.18,0.22,0.18,px,0.57,z,std({color:0xd9e3e2,roughness:.45,transparent:false}));
+      // 三级石材台座：上窄下宽逐级收进 —— 参考清单第 1 条「拒绝单纯立方体展台」
+      box(0.64,0.07,0.64,px,0.035,z,MAT.plinth);
+      box(0.56,0.09,0.56,px,0.115,z,MAT.plinth);
+      box(0.48,0.05,0.48,px,0.185,z,MAT.plinth);
+      // 玻璃罩 + 罩内档案物件
+      box(0.44,0.46,0.44,px,0.44,z,MAT.glass);
+      box(0.16,0.19,0.16,px,0.405,z,std({color:0xc7d2ce,roughness:.5}));
+      // 顶盖 + 罩顶射灯外壳（不发光，真正的明暗交给展柜内灯箱）
+      box(0.50,0.025,0.50,px,0.682,z,MAT.trim);
+      const dl=new THREE.Mesh(new THREE.CylinderGeometry(0.052,0.064,0.10,10),MAT.steel);
+      dl.position.set(px,0.745,z); world.add(dl);
+      // 台座正面黄铜铭牌
+      const nm=new THREE.Mesh(new THREE.PlaneGeometry(0.30,0.072),MAT.plate);
+      nm.position.set(px-side*0.285,0.115,z);
+      nm.rotation.y=side>0?-Math.PI/2:Math.PI/2;
+      world.add(nm);
     }
   }
+
+  // 导向立牌：与页面提示语「走到走廊尽头」对应（参考清单「增加少量导向标识立牌」）
+  const guideStand=(px,pz,cn,en,arrow)=>{
+    const g=new THREE.Group();
+    const base=new THREE.Mesh(new THREE.CylinderGeometry(0.24,0.28,0.05,18),MAT.plinth);
+    base.position.y=0.025; base.castShadow=true; g.add(base);
+    const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.025,0.029,1.03,12),MAT.steel);
+    pole.position.y=0.55; pole.castShadow=true; g.add(pole);
+    const panel=new THREE.Mesh(new THREE.PlaneGeometry(0.74,0.30),
+      new THREE.MeshBasicMaterial({map:canvasTex(592,240,(ctx,w,h)=>{
+        ctx.fillStyle='#1d3739'; ctx.fillRect(0,0,w,h);
+        ctx.fillStyle='#ffffff'; ctx.font='700 52px '+FONT; ctx.textAlign='left'; ctx.textBaseline='middle';
+        ctx.fillText(cn,32,86);
+        ctx.fillStyle='rgba(255,255,255,.52)'; ctx.font='600 23px '+FONT;
+        ctx.fillText(en,34,146);
+        ctx.fillStyle='#e6c586'; ctx.font='700 60px '+FONT; ctx.textAlign='right';
+        ctx.fillText(arrow,w-32,96);
+      }),side:THREE.DoubleSide}));
+    panel.position.y=1.24; g.add(panel);
+    g.position.set(px,0,pz); world.add(g);
+  };
+  guideStand(2.30,-43.4,'大展厅','GRAND GALLERY','→');
+  guideStand(-2.30,1.15,'主展廊','MAIN CORRIDOR 2010—2023','→');
 
   // 悬挂标牌
   const sTex=signTexture('网络热梗','传播密码',52,52);
@@ -1032,13 +1149,20 @@ function buildHall(){
     // 大年份数字
     const num=texPlane(1.5,1.5,canvasTex(384,384,(g,w,h)=>{
       g.clearRect(0,0,w,h); g.textAlign='center'; g.textBaseline='middle';
-      g.fillStyle=Y.a; g.globalAlpha=.30; g.font='700 150px '+FONT;
+      g.fillStyle=Y.a; g.globalAlpha=.52; g.font='700 150px '+FONT;
       g.fillText(String(Y.y),w/2,h/2+8);
     }),x-side*0.04,3.78,zc,ry);
     num.material.transparent=true;
-    // 展签
-    const lab=texPlane(2.66,1.54,yearPanelTexture(Y.y,Y.list,Y.a),x-side*0.06,1.80,zc,ry);
+    // 展签：与走廊同一套画框语言（卡纸 + 外框四条）
+    const lx=x-side*0.06, fx=lx-side*0.008;
+    const labCard=plane(2.74,1.62,MAT.card);
+    labCard.position.set(lx+side*0.006,1.80,zc); labCard.rotation.y=ry;
+    const lab=texPlane(2.62,1.50,yearPanelTexture(Y.y,Y.list,Y.a),lx,1.80,zc,ry);
     lab.userData.year=j; targets.push(lab);
+    box(0.05,0.05,2.86,fx,2.565,zc,MAT.frame);
+    box(0.05,0.05,2.86,fx,1.035,zc,MAT.frame);
+    box(0.05,1.66,0.05,fx,1.80,zc+1.405,MAT.frame);
+    box(0.05,1.66,0.05,fx,1.80,zc-1.405,MAT.frame);
     // 展台 + 地面反光
     box(0.30,0.34,2.8,side*(H_HW-0.28),0.17,zc,MAT.trim);
     floorGlow(1.7,3.0,side*(H_HW-1.0),zc,side,new THREE.Color(Y.a).getHex(),0.24);
@@ -1100,10 +1224,9 @@ function move(v){
   clamp(); updateLoc();
   // 区域切换：走廊尽头 <-> 大展厅
   if(area==='corridor' && camera.position.z<=-51.6 && Math.abs(camera.position.x)<2.0 && doorT>0.86){
-    buildHall();
+    crossFade(()=>buildHall());
   } else if(area==='hall' && camera.position.z>=-52.7 && Math.abs(camera.position.x)<2.0){
-    buildCorridor();
-    camera.position.set(0,1.65,-49.6);
+    crossFade(()=>{ buildCorridor(); camera.position.set(0,1.65,-49.6); });
   }
 }
 function pick(e){
@@ -1180,6 +1303,17 @@ canvas.addEventListener('touchmove',e=>{
 canvas.addEventListener('touchend',()=>pinch=0);
 canvas.addEventListener('wheel',e=>{ e.preventDefault(); move(-Math.sign(e.deltaY)*0.8); },{passive:false});
 
+/* 区域切换遮罩：走廊↔大展厅不做硬切 */
+let fxBusy=false;
+function crossFade(fn){
+  if(fxBusy) return; fxBusy=true;
+  const el=document.getElementById('fade');
+  el.style.opacity='1';
+  setTimeout(()=>{
+    fn();
+    setTimeout(()=>{ el.style.opacity='0'; fxBusy=false; },60);
+  },270);
+}
 function backToCorridor(){
   const gi=state.gallery;
   buildCorridor();
