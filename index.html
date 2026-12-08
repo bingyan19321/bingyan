@@ -543,18 +543,47 @@ function doorBackTexture(isLeft){
     g.fillStyle='#9aa1a8'; g.fillRect(hx-3,h*0.34,5,h*0.30);
   });
 }
-/* 一扇门：正面朝走廊（有铭牌），背面朝展厅（无铭牌） */
-const DOOR_TEX={};
-function makeLeaf(isLeft){
-  const k=(isLeft?'L':'R');
-  if(!DOOR_TEX['f'+k]) DOOR_TEX['f'+k]=doorFaceTexture(isLeft);
-  if(!DOOR_TEX['b'+k]) DOOR_TEX['b'+k]=doorBackTexture(isLeft);
-  const edge=MAT.steel;
-  const face=std({map:DOOR_TEX['f'+k],roughness:.40,metalness:.26,envMapIntensity:.65});
-  const back=std({map:DOOR_TEX['b'+k],roughness:.44,metalness:.22,envMapIntensity:.60});
-  const m=new THREE.Mesh(new THREE.BoxGeometry(2.31,3.0,0.08),[edge,edge,edge,edge,face,back]);
-  m.castShadow=true; m.receiveShadow=true;
-  return m;
+/* 门上的"点击开门"小标牌（玻璃门，贴一块深色牌才看得出来是能推的门） */
+const DOOR_TAG_TEX=canvasTex(360,92,(g,w,h)=>{
+  g.fillStyle='rgba(30,64,68,.92)'; g.fillRect(0,0,w,h);
+  g.textAlign='center'; g.textBaseline='middle';
+  g.fillStyle='#f2efe4'; g.font='600 32px '+FONT;
+  g.fillText('点 击 开 门',w/2,h/2-9);
+  g.fillStyle='rgba(242,239,228,.66)'; g.font='600 18px '+FONT;
+  g.fillText('TAP  TO  OPEN',w/2,h/2+24);
+});
+/* 一扇门：金属框 + 玻璃 + 1 m 高裙板。
+   为什么不用整片实心板：走廊 5.4 m 宽，站在 4 m 外时门扇必然占住左侧 1/3 画面，
+   若还是实心木门，门一开就等于"视线被一堵板挡住"，与"两个空间连通"直接冲突。
+   换成玻璃后，开着的门扇只留下 7 cm 的框，视线穿得过去。 */
+function makeLeaf(isLeft,w){
+  const g=new THREE.Group();
+  const frameMat=MAT.trim, steelMat=MAT.steel;
+  const mk=(bw,bh,bd,x,y,z,mat)=>{
+    const m=new THREE.Mesh(new THREE.BoxGeometry(bw,bh,bd),mat);
+    m.position.set(x,y,z); m.castShadow=true; m.receiveShadow=true;
+    m.userData.door=1; g.add(m); return m;
+  };
+  // 外框
+  mk(w,0.10,0.09,0,2.95,0,frameMat);
+  mk(w,0.13,0.09,0,0.065,0,frameMat);
+  mk(0.09,3.00,0.09,-w/2+0.045,1.50,0,frameMat);
+  mk(0.09,3.00,0.09, w/2-0.045,1.50,0,frameMat);
+  mk(w-0.18,0.065,0.08,0,1.02,0,frameMat);          // 中横档
+  // 下裙板：耐磨、挡脚
+  mk(w-0.18,0.86,0.05,0,0.56,0,std({color:0xc2bfb4,roughness:.54,metalness:.30,envMapIntensity:.6}));
+  // 玻璃：1.05 → 2.90
+  const glass=new THREE.Mesh(new THREE.BoxGeometry(w-0.18,1.83,0.03),
+    std({color:0xdbe6ec,transparent:true,opacity:.13,roughness:.05,metalness:0,envMapIntensity:1.4}));
+  glass.position.set(0,1.60+0.37,0); glass.userData.door=1; g.add(glass);
+  // 竖向拉手（靠中缝一侧）
+  mk(0.045,0.92,0.045,(isLeft? w/2-0.15 : -w/2+0.15),1.56,0.10,steelMat);
+  // 可点击提示牌：做成不透明，否则在玻璃后面会被深度排序吃掉
+  const tag=new THREE.Mesh(new THREE.PlaneGeometry(0.86,0.22),
+    new THREE.MeshBasicMaterial({map:DOOR_TAG_TEX}));
+  tag.position.set(0,1.74,0.06); tag.renderOrder=3; tag.userData.door=1; g.add(tag);
+  g.userData.door=1;
+  return g;
 }
 
 /* ============================ 海报 / 展板 / 年份墙 贴图 ============================ */
@@ -947,20 +976,30 @@ function buildCorridor(){
     const m=plane(Math.abs(xB-xA),y1-y0,MAT.wall);
     m.position.set((xA+xB)/2,(y0+y1)/2,Z_END); world.add(m);
   };
-  endWall(-8.2,-2.35,0,5.6); endWall(2.35,8.2,0,5.6); endWall(-2.35,2.35,3.05,5.6);
+  /* 走廊与大展厅是同一条动线的前段与后段，不是两个房间。
+     所以这里不砌横墙：门洞两侧只留 0.35 m 门垛（门框得有个依附），
+     门垛之外全部敞开 —— 从走廊往尽头看时，两侧墙面是在门后向外张开的，
+     而不是撞上一堵墙再从洞里钻过去。门楣上方 3.05→5.2 的收口板保留，
+     它被走廊顶棚完全挡住，只在展厅里回头看时才起作用（封住走廊顶棚背面）。 */
+  for(const s of [-1,1]) endWall(s*(HALF_W-0.06),s*HALF_W,0,CEIL_H);
+  endWall(-HALF_W,HALF_W,CEIL_H,H_H);
 
-  /* 门洞进深 0.62 m：墙上是一个"有厚度的洞"，站在走廊里能看见洞的侧壁与洞口下沿。
-     这一层厚度是"门"与"墙上挖个洞"的分界线，之前完全没有。 */
+  /* 门洞与走廊同宽（5.40 m）—— 这是"门不是隔断"最彻底的做法：
+     走廊侧墙走到 z=-52 就直接结束，门洞两侧没有任何门垛错台，
+     两扇门打开后完全退到侧墙的延长线上，视线里只剩一个开口。 */
+  const HW=HALF_W, DW=HW-0.06, DH=3.00;
+
+  /* 门洞进深 0.62 m：墙上是一个"有厚度的洞"，站在走廊里能看见洞的侧壁与洞口下沿。 */
   const ZJ=Z_END-0.62;
   for(const s of [-1,1]){
     const rv=plane(0.62,3.05,MAT.jamb);
-    rv.position.set(s*2.35,1.525,Z_END-0.31);
+    rv.position.set(s*(HW-0.06),1.525,Z_END-0.31);
     rv.rotation.y=s>0?-Math.PI/2:Math.PI/2;
   }
-  const lintel=plane(4.70,0.62,MAT.jamb);
+  const lintel=plane(HW*2-0.10,0.62,MAT.jamb);
   lintel.position.set(0,3.048,Z_END-0.31); lintel.rotation.x=Math.PI/2;
-  box(4.72,0.016,0.64,0,0.008,Z_END-0.31,MAT.plinth);   // 门槛石
-  box(4.70,0.010,0.075,0,0.019,Z_END-0.18,MAT.seam);    // 门轨
+  box(HW*2-0.02,0.016,0.64,0,0.008,Z_END-0.31,MAT.plinth);   // 门槛石
+  box(HW*2-0.06,0.010,0.075,0,0.019,Z_END-0.18,MAT.seam);    // 门轨
 
   /* 门后不是画片：把大展厅第一段真实几何建出来。
      开门后透视会随视角变化、天花板在门楣上方陡然升高，跨过门槛时与 buildHall 同材质同坐标。 */
@@ -973,20 +1012,22 @@ function buildCorridor(){
   spill.rotation.x=-Math.PI/2; spill.position.set(0,0.012,Z_END+1.75);
   PORTAL.spill=spillMat;
 
-  // 门框（贴在洞口前沿）
-  box(0.10,3.05,0.10,-2.36,1.525,Z_END-0.03,MAT.dark);
-  box(0.10,3.05,0.10, 2.36,1.525,Z_END-0.03,MAT.dark);
-  box(4.82,0.10,0.10,0,3.05,Z_END-0.03,MAT.dark);
+  // 门框（贴在洞口前沿）：只留一圈 0.10 m 的金属边，不再有门垛
+  box(0.10,3.05,0.10,-HW+0.03,1.525,Z_END-0.03,MAT.dark);
+  box(0.10,3.05,0.10, HW-0.03,1.525,Z_END-0.03,MAT.dark);
+  box(HW*2+0.02,0.10,0.10,0,3.05,Z_END-0.03,MAT.dark);
 
-  // 双扇门：左门轴在 x=-2.34，右门轴在 x=+2.34
-  const DW=2.31, DH=3.00;
-  const leafL=makeLeaf(true);  leafL.position.set(DW/2,DH/2+0.02,0); leafL.userData.door=1;
-  const leafR=makeLeaf(false); leafR.position.set(-DW/2,DH/2+0.02,0); leafR.userData.door=1;
+  /* 门楣上不再挂第二块牌：门内 12 m 处那块「梗年鉴 2010—2023」已经承担了
+     "里面是什么"，再挂一条同义横批只会和它叠成一片。门楣留深色门框即可。 */
+
+  // 双扇门：门轴就在走廊侧墙线上（±HALF_W），打开后门扇与侧墙齐平
+  const leafL=makeLeaf(true,DW);  leafL.position.set(DW/2,0,0); leafL.userData.door=1;
+  const leafR=makeLeaf(false,DW); leafR.position.set(-DW/2,0,0); leafR.userData.door=1;
 
   const gateL=new THREE.Group(), gateR=new THREE.Group();
-  // 门扇退进洞口 0.26 m：关门时能看到门缝的凹进，开门时门扇藏在洞内
-  gateL.position.set(-2.34,0,Z_END-0.26);
-  gateR.position.set( 2.34,0,Z_END-0.26);
+  // 门扇退进洞口 0.26 m：关门时能看到门缝的凹进，开门时门扇退到洞内贴墙
+  gateL.position.set(-HW+0.06,0,Z_END-0.26);
+  gateR.position.set( HW-0.06,0,Z_END-0.26);
   gateL.add(leafL); gateR.add(leafR);
   world.add(gateL); world.add(gateR);
   DOORLEAF.L=gateL; DOORLEAF.R=gateR;
@@ -1143,9 +1184,10 @@ function buildHall(){
   camera.position.set(0,1.7,-53.4); camera.rotation.set(0,0,0);
   syncShadow();
 
-  const len=Math.abs(H_Z1-H_Z0), cz=(H_Z0+H_Z1)/2;
-  const fl=plane(H_HW*2,len,MAT.floorHall); fl.rotation.x=-Math.PI/2; fl.position.set(0,0,cz);
-  for(let k=0;k<14;k++) box(H_HW*2,0.004,0.026,0,0.004,H_Z0-2-k*3.2,MAT.seam);
+  const lenAll=Math.abs(H_Z1-H_Z0), czAll=(H_Z0+H_Z1)/2;
+  const len=Math.abs(H_Z1-VEST_Z), cz=(VEST_Z+H_Z1)/2;
+  const fl=plane(H_HW*2,lenAll,MAT.floorHall); fl.rotation.x=-Math.PI/2; fl.position.set(0,0,czAll);
+  for(let k=0;k<14;k++){ const z=H_Z0-2-k*3.2; if(z>H_Z1) box(H_HW*2,0.004,0.026,0,0.004,z,MAT.seam); }
   for(const s of [-1,1]){ const w=plane(len,H_H,MAT.wall); w.position.set(s*H_HW,H_H/2,cz); w.rotation.y=s>0?-Math.PI/2:Math.PI/2; }
   // 顶棚：中央光槽 + 两侧吊顶
   for(const s of [-1,1]){
@@ -1155,32 +1197,35 @@ function buildHall(){
     box(0.14,0.02,len,s*4.5,H_H-0.03,cz,MAT.strip);
   }
   const cove=plane(3.9,len,MAT.strip); cove.rotation.x=Math.PI/2; cove.position.set(0,H_H+0.28,cz);
-  for(let k=0;k<13;k++) box(3.86,0.04,0.09,0,H_H+0.14,-55-k*3.2,MAT.strip);
+  for(let k=0;k<13;k++){ const z=-55-k*3.2; if(z>H_Z1) box(3.86,0.04,0.09,0,H_H+0.14,z,MAT.strip); }
   // 地面中央反光带
-  floorStreak(3.8,len,0,cz,0.11,0xdfeef2);
+  floorStreak(3.8,lenAll,0,czAll,0.11,0xdfeef2);
   floorAOBoth(H_HW*2,len,0,cz,0.62);
-  box(0.07,0.005,len-2,0,0.005,cz,bas({color:0xdbe2e2}));
+  box(0.07,0.005,lenAll-2,0,0.005,czAll,bas({color:0xdbe2e2}));
 
-  // 近端墙（含门洞）
+  // 近端：不砌横墙，只留门楣上方 3.05→5.20 的收口板（挡住走廊顶棚背面）
   const nw=(xA,xB,y0,y1)=>{
     const m=plane(Math.abs(xB-xA),y1-y0,MAT.wall);
     m.position.set((xA+xB)/2,(y0+y1)/2,H_Z0); m.rotation.y=Math.PI; world.add(m);
   };
-  nw(-H_HW,-2.35,0,H_H); nw(2.35,H_HW,0,H_H); nw(-2.35,2.35,3.05,H_H);
-  box(4.74,0.05,0.06,0,3.05,H_Z0-0.02,MAT.trim);
+  nw(-HALF_W,HALF_W,3.05,H_H);
+  box(HALF_W*2+0.04,0.05,0.06,0,3.05,H_Z0-0.02,MAT.trim);
+  vestibule();
+  hallBanner();
   /* 门洞内壁 + 敞着的两扇门 + 门后一小段走廊：
      否则从展厅回头，门只是一块空洞（对面世界的几何在走廊模式里才建）。 */
+  const bHW=HALF_W, bDW=bHW-0.06;
   for(const s of [-1,1]){
     const rv=plane(0.62,3.05,MAT.jamb);
-    rv.position.set(s*2.35,1.525,H_Z0+0.31); rv.rotation.y=s>0?-Math.PI/2:Math.PI/2;
+    rv.position.set(s*(bHW-0.06),1.525,H_Z0+0.31); rv.rotation.y=s>0?-Math.PI/2:Math.PI/2;
   }
-  const lin2=plane(4.70,0.62,MAT.jamb);
+  const lin2=plane(bHW*2-0.10,0.62,MAT.jamb);
   lin2.position.set(0,3.048,H_Z0+0.31); lin2.rotation.x=Math.PI/2;
   for(const sgn of [-1,1]){
     const g=new THREE.Group();
-    g.position.set(sgn*2.34,0,H_Z0-0.26); g.rotation.y=-sgn*DOOR_OPEN;
-    const leaf=makeLeaf(sgn<0);
-    leaf.position.set(-sgn*2.31/2,1.52,0);
+    g.position.set(sgn*(bHW-0.06),0,H_Z0-0.26); g.rotation.y=-sgn*DOOR_OPEN;
+    const leaf=makeLeaf(sgn<0,bDW);
+    leaf.position.set(-sgn*bDW/2,0,0);
     g.add(leaf); world.add(g);
   }
   {
@@ -1193,9 +1238,10 @@ function buildHall(){
     for(let k=0;k<10;k++) box(2.32,0.03,0.08,0,3.04,zA+1.5+k*2.9,MAT.strip);
     const endw=plane(5.4,3.05,MAT.jamb); endw.position.set(0,1.525,zB); endw.rotation.y=Math.PI;
     const stubLight=new THREE.PointLight(0xfff1dd,14,20,1.7); stubLight.position.set(0,2.5,zA+5.0); world.add(stubLight);
+    hallStubBays();     // 回看时墙上得真有展牌，否则"主走廊"只是个白桶
   }
-  box(0.05,3.05,0.06,-2.35,1.52,H_Z0-0.02,MAT.trim);
-  box(0.05,3.05,0.06,2.35,1.52,H_Z0-0.02,MAT.trim);
+  box(0.05,3.05,0.06,-HALF_W+0.03,1.52,H_Z0-0.02,MAT.trim);
+  box(0.05,3.05,0.06, HALF_W-0.03,1.52,H_Z0-0.02,MAT.trim);
   const far=plane(H_HW*2,H_H,MAT.wall); far.position.set(0,H_H/2,H_Z1);
   const farSign=texPlane(5.2,0.7,textTexture('2010 ——— 2023',44,'#2a5b5c',1024,128),0,H_H-1.4,H_Z1+0.05,0);
   farSign.material.transparent=true;
@@ -1250,12 +1296,148 @@ function buildHall(){
    跨过门槛再淡入淡出成大展厅，两段空间接不上。这里把大展厅第一段
    的真实几何建在走廊世界里的同坐标上（同尺寸、同材质、同展签画法），
    于是开门就能看见真的房间，透视随视角移动，跨过门槛时坐标连续。 */
+/* ==================== 门洞后的“扩口” + 中轴锚点 ====================
+   真正的结构问题不是门画得不够，是两侧断面尺寸对不上：
+   走廊 5.40 m 宽 / 3.05 m 高，大展厅 9.80 m 宽 / 5.20 m 高。
+   原来的处理是"在走廊尽头立一面横墙、墙上开 4.70×3.05 的洞"，
+   于是墙成了隔断，走廊里看到的是白墙 + 洞，展厅里看到的是白墙 + 洞。
+   这里改成走廊在门后向外张开的一段扩口：
+   · 侧墙从 ±2.70 斜着张到 ±4.90（沿 z 走 3.18 m），是一段连续的斜墙；
+   · 顶棚用三级叠级从 3.05 升到 5.20，级间立面挂灯带；
+   · 中轴挂一块悬挑横幅，是竖屏窄视角里唯一能进画面的大展厅内容。
+   两个世界（走廊 / 大展厅）都调这个函数，几何一致，跨区才没有接缝。 */
+const VEST_Z=H_Z0-3.18;               // 扩口末端，从这里起是大展厅等宽直段
+const VEST_T=[CEIL_H,4.10,H_H];        // 叠级顶棚三级标高
+const BANNER_Z=H_Z0-12.0;             // 中轴横幅：正对门洞，是开门后第一眼内容
+
+function vestibule(){
+  const zA=H_Z0-0.62, zB=VEST_Z, span=Math.abs(zB-zA);      // 3.18
+  const xA=HALF_W, xB=H_HW, dx=xB-xA;                        // 2.20
+
+  // 两侧斜墙：用薄盒子（自身双面），免得单面材质在某个角度穿帮
+  for(const s of [-1,1]){
+    const len=Math.hypot(dx,span);
+    const m=box(len,H_H,0.08, s*(xA+xB)/2, H_H/2, (zA+zB)/2, MAT.wall);
+    m.rotation.y=Math.atan2(span, s*dx);
+  }
+
+  // 三级叠级顶棚 + 级间立面灯带
+  let yPrev=CEIL_H;
+  for(let i=0;i<3;i++){
+    const y=VEST_T[i], zc=zA-(span/3)*(i+0.5), zEdge=zA-(span/3)*(i+1);
+    const c=plane(H_HW*2,(span/3)+0.02,MAT.ceil);
+    c.rotation.x=Math.PI/2; c.position.set(0,y,zc);
+    if(i>0){
+      const riser=plane(H_HW*2,y-yPrev,MAT.ceil);
+      riser.position.set(0,(y+yPrev)/2,zA-(span/3)*i);
+      box(H_HW*2-0.5,0.028,0.05,0,y-0.05,zA-(span/3)*i+0.05,MAT.strip);
+    }
+    yPrev=y;
+  }
+
+  // 扩口两侧墙脚：从走廊踢脚线接到展厅踢脚线，斜着收一刀
+  for(const s of [-1,1]){
+    const len=Math.hypot(dx,span);
+    const t=box(len,0.10,0.09, s*(xA+xB)/2, 0.05, (zA+zB)/2, MAT.trim);
+    t.rotation.y=Math.atan2(span, s*dx);
+  }
+
+  // 门槛处地面：暖白灯槽，与走廊的冷白地面拉开色温
+  floorGlow(H_HW*1.5,3.2,0,zA-1.2,1,0xffe7c8,0.16);
+
+  /* 斜墙导言：窄视角下侧墙一是进不了画面，二是走近就更看不着。
+     但站在门口"转头"是人的本能动作，所以斜墙上得真有字可读 ——
+     左「2010—2016」右「2017—2023」，进门第一眼就知道两边各是什么。 */
+  const L=Math.hypot(dx,span);
+  [[-1,'左手墙','2010 —— 2016','七个年份展区','#2d6967'],
+   [ 1,'右手墙','2017 —— 2023','七个年份展区','#8a6a42']].forEach(([s,t1,t2,t3,acc])=>{
+    const tex=canvasTex(960,512,(g,w,h)=>{
+      g.fillStyle='#f7f4ea'; g.fillRect(0,0,w,h);
+      g.fillStyle=acc; g.fillRect(0,0,14,h);
+      g.textAlign='left'; g.textBaseline='middle';
+      g.fillStyle='#8aa19d'; g.font='600 36px '+FONT;
+      g.fillText(t1,w*0.10,h*0.21);
+      g.fillStyle='#20464a'; g.font='700 92px '+FONT;
+      g.fillText(t2,w*0.10,h*0.50);
+      g.fillStyle='#5d7f7c'; g.font='600 40px '+FONT;
+      g.fillText(t3,w*0.10,h*0.78);
+    });
+    const ry=Math.atan2(span, s*dx)+(s>0?Math.PI:0);
+    texPlane(2.90,1.55,tex, s*3.80 - s*0.065*span/L, 2.55, -54.21 - 0.065*dx/L, ry);
+  });
+}
+
+/* 中轴悬挑横幅：竖屏 hFov 只有二十几度，从走廊门口往里看，
+   两侧 ±4.90 的墙面永远在视野之外（要 20 m 才进画面）。
+   所以"门后有什么"必须挂在轴线上，它才是开门后第一眼真正看到的内容。 */
+function hallBanner(){
+  // 位置与高度都对着门洞上沿的遮挡线算过：底边 2.90、顶 3.70，
+  // 从走廊 4 m 外看落在画面的 29%~37%（居中偏上，一眼就能读），
+  // 且完全在门洞上沿切出的可见范围里，不会被门楣或叠级台阶切掉。
+  const W=2.60, H=0.80, y0=2.90;
+  const front=texPlane(W,H,canvasTex(1024,346,(g,w,h)=>{
+    g.fillStyle='#f7f4ea'; g.fillRect(0,0,w,h);
+    g.fillStyle='#20464a'; g.fillRect(0,0,10,h);
+    g.textAlign='center'; g.textBaseline='middle';
+    g.fillStyle='#8a6a42'; g.font='600 30px '+FONT;
+    g.fillText('G R A N D   G A L L E R Y',w/2,64);
+    g.fillStyle='#20464a'; g.font='700 108px '+FONT;
+    g.fillText('梗 年 鉴',w/2,168);
+    g.fillStyle='#5d7f7c'; g.font='600 40px '+FONT;
+    g.fillText('2010 ————— 2023 · 十四个年份展区',w/2,268);
+  }),0,y0+H/2,BANNER_Z,0);
+  const back=texPlane(W,H,canvasTex(1024,346,(g,w,h)=>{
+    g.fillStyle='#f7f4ea'; g.fillRect(0,0,w,h);
+    g.fillStyle='#2d6967'; g.fillRect(w-10,0,10,h);
+    g.textAlign='center'; g.textBaseline='middle';
+    g.fillStyle='#20464a'; g.font='700 88px '+FONT;
+    g.fillText('主 展 廊',w/2,150);
+    g.fillStyle='#5d7f7c'; g.font='600 38px '+FONT;
+    g.fillText('二十四个门洞 · 依次排开',w/2,250);
+  }),0,y0+H/2,BANNER_Z-0.03,Math.PI);
+  front.material.transparent=false; back.material.transparent=false;
+  // 吊杆
+  for(const s of [-1,1]) box(0.014,H_H-(y0+H),0.014,s*(W/2-0.28),(y0+H)/2+H_H/2,BANNER_Z,MAT.steel);
+  box(W+0.06,0.05,0.05,0,y0+H+0.02,BANNER_Z,MAT.steel);
+}
+
+/* 从大展厅回头看走廊：走廊那边的真实几何在 buildHall 里是 stub，
+   墙面若一片空白，"主走廊"就只是个空洞。这里按 4 m 一跨补上门洞与封面，
+   恰好落在回看视野能覆盖的范围（z > -42.5，即 5 跨）。 */
+function hallStubBays(){
+  const zs=[-50.2,-46.2,-42.2,-38.2,-34.2,-30.2,-26.2];
+  zs.forEach((bz,i)=>{
+    for(const s of [-1,1]){
+      const d=DATA[6+i*2+(s>0?1:0)] || DATA[(i*2+(s>0?1:0))%DATA.length];
+      const ry=s>0?-Math.PI/2:Math.PI/2;
+      const ix=s*(HALF_W-RECESS);
+      const gl=plane(OPEN_HW*2,OPEN_TOP,MAT.glow);
+      gl.position.set(ix,OPEN_TOP/2,bz); gl.rotation.y=ry;
+      const jn=plane(RECESS,OPEN_TOP,MAT.wallPlain); jn.position.set(s*(HALF_W-RECESS/2),OPEN_TOP/2,bz+OPEN_HW);
+      const jf=plane(RECESS,OPEN_TOP,MAT.wallPlain); jf.position.set(s*(HALF_W-RECESS/2),OPEN_TOP/2,bz-OPEN_HW); jf.rotation.y=Math.PI;
+      const sf=plane(RECESS,OPEN_HW*2,MAT.wallPlain); sf.position.set(s*(HALF_W-RECESS/2),OPEN_TOP,bz); sf.rotation.x=Math.PI/2;
+      const card=plane(2.34,2.60,MAT.card);
+      card.position.set(ix+s*0.004,1.45,bz); card.rotation.y=ry;
+      texPlane(2.22,2.48,posterTexture(d,6+i*2),ix-s*0.016,1.45,bz,ry);
+      const FX=ix-s*0.024;
+      box(0.05,0.055,2.42,FX,2.75,bz,MAT.frame);
+      box(0.05,0.055,2.42,FX,0.15,bz,MAT.frame);
+      box(0.05,2.60,0.055,FX,1.45,bz+1.17,MAT.frame);
+      box(0.05,2.60,0.055,FX,1.45,bz-1.17,MAT.frame);
+      for(const zz of [bz+OPEN_HW,bz-OPEN_HW]) box(0.03,OPEN_TOP-SILL,0.055,s*(HALF_W-0.012),(SILL+OPEN_TOP)/2,zz,MAT.trim);
+    }
+  });
+}
+
 const HFC_Z1=H_Z1;   // 建到真正的远端墙：门洞里必须看得见尽头
 function hallForecourt(){
-  const z0=H_Z0, z1=HFC_Z1, len=Math.abs(z1-z0), cz=(z0+z1)/2;
+  const z0=H_Z0, z1=HFC_Z1;
+  const zS=VEST_Z;                                  // 直段起点：扩口之后
+  const lenAll=Math.abs(z1-z0), czAll=(z0+z1)/2;
+  const len=Math.abs(z1-zS), cz=(zS+z1)/2;
 
-  const fl=plane(H_HW*2,len,MAT.floorHall); fl.rotation.x=-Math.PI/2; fl.position.set(0,0,cz);
-  for(let k=0;k<14;k++) box(H_HW*2,0.004,0.026,0,0.004,z0-2-k*3.2,MAT.seam);
+  const fl=plane(H_HW*2,lenAll,MAT.floorHall); fl.rotation.x=-Math.PI/2; fl.position.set(0,0,czAll);
+  for(let k=0;k<14;k++){ const z=z0-2-k*3.2; if(z>z1) box(H_HW*2,0.004,0.026,0,0.004,z,MAT.seam); }
   for(const s of [-1,1]){
     const w=plane(len,H_H,MAT.wall);
     w.position.set(s*H_HW,H_H/2,cz); w.rotation.y=s>0?-Math.PI/2:Math.PI/2;
@@ -1267,11 +1449,15 @@ function hallForecourt(){
     box(0.14,0.02,len,s*4.5,H_H-0.03,cz,MAT.strip);
   }
   const cove=plane(3.9,len,MAT.strip); cove.rotation.x=Math.PI/2; cove.position.set(0,H_H+0.28,cz);
-  for(let k=0;k<13;k++) box(3.86,0.04,0.09,0,H_H+0.14,z0-3-k*3.2,MAT.strip);
-  floorStreak(3.8,len,0,cz,0.11,0xdfeef2);
-  // 近门槛那 0.8 m 不做接触暗角：门里要比门外亮
+  for(let k=0;k<13;k++){ const z=z0-3-k*3.2; if(z>z1) box(3.86,0.04,0.09,0,H_H+0.14,z,MAT.strip); }
+  floorStreak(3.8,lenAll,0,czAll,0.11,0xdfeef2);
+  // 近门槛那一段不做接触暗角：门里要比门外亮
   floorAOBoth(H_HW*2,len-0.9,0,cz-0.45,0.62);
   box(0.07,0.005,len-2,0,0.005,cz,bas({color:0xdbe2e2}));
+
+  // 门后向外张开的扩口 + 中轴横幅
+  vestibule();
+  hallBanner();
 
   // 远端墙 + 年份题字：门洞里必须看得见底，否则就是一个白洞
   const farW=plane(H_HW*2,H_H,MAT.wall); farW.position.set(0,H_H/2,z1);
@@ -1388,10 +1574,11 @@ function pick(e){
   const r=renderer.domElement.getBoundingClientRect();
   const p=new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);
   ray.setFromCamera(p,camera);
-  const hit=ray.intersectObjects(targets,false)[0];
+  const hit=ray.intersectObjects(targets,true)[0];
   if(!hit) return;
   const o=hit.object;
-  if(o.userData.door && area==='corridor'){
+  const isDoor=(obj)=>obj.userData.door || (obj.parent && obj.parent.userData.door);
+  if(isDoor(o) && area==='corridor'){
     doorTarget=doorTarget>0.5?0:1;
     if(doorTarget>0.5) showInfo('门开了','穿过门就是「梗年鉴」时间轴大展厅。\n\n继续向前走即可进入；不进去的话，再点一下门就能关上。');
     return;
