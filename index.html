@@ -319,7 +319,8 @@ const MAT={
   frame: std({color:0x363c42,roughness:.52,metalness:.18,envMapIntensity:.6}),    // 画框外框   // 吊顶大面：不发光，只做被照亮的凹槽底
   dark: std({color:0x2b3038,roughness:.7}),
   glass: std({color:0xdfe8ee,roughness:.05,metalness:0,transparent:true,opacity:.22}),
-  seam: bas({color:0x767e86})
+  seam: bas({color:0x767e86}),
+  jamb: std({color:0xcdc8bb,roughness:.88,metalness:0,envMapIntensity:.30})   // 门洞内壁：比墙面暗一档
 };
 /* 地面上的“灯影”贴图（假反射，比全场景镜面渲染便宜得多） */
 const REFL_TEX=canvasTex(128,128,(g,w,h)=>{
@@ -337,6 +338,15 @@ const STREAK_TEX=canvasTex(256,16,(g,w,h)=>{
   lg.addColorStop(.66,'rgba(255,255,255,0.55)');
   lg.addColorStop(1,'rgba(255,255,255,0)');
   g.fillStyle=lg; g.fillRect(0,0,w,h);
+});
+/* 门开时从展厅溢到走廊地面的暖光（椭圆软光斑，加法混合） */
+const SPILL_TEX=canvasTex(256,256,(g,w,h)=>{
+  const rg=g.createRadialGradient(w*0.5,h*0.16,2,w*0.5,h*0.16,w*0.60);
+  rg.addColorStop(0,'rgba(255,255,255,0.92)');
+  rg.addColorStop(.30,'rgba(255,255,255,0.44)');
+  rg.addColorStop(.66,'rgba(255,255,255,0.12)');
+  rg.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle=rg; g.fillRect(0,0,w,h);
 });
 /* 接触暗角：贴墙/内角处压暗。
    用黑色 + alpha 渐变做标准混合 —— 乘法混合在透明材质上会被 blendFunc 吃掉，实测不生效。 */
@@ -460,6 +470,9 @@ function drawParagraph(g,text,x,y,maxW,maxLines,size,lineRatio,color){
 /* 门状态：0 = 关闭，1 = 全开。两扇门绕门轴旋转 */
 let doorT=0, doorTarget=0;
 const DOORLEAF={L:null,R:null};
+const DOOR_OPEN=1.52;              // 全开角 ≈87°：门扇退到侧边，不再横在视线里
+const PORTAL={spill:null,lamp:null};
+let portalUntil=0;                 // 跨区保护窗口，防止在门槛处来回弹跳
 /* 门面：竖向拉丝金属 + 磨砂玻璃 + 长把手。isLeft 决定把手与玻璃窗落在哪一侧 */
 function doorFaceTexture(isLeft){
   return canvasTex(360,470,(g,w,h)=>{
@@ -501,6 +514,47 @@ function doorFaceTexture(isLeft){
     g.fillStyle='rgba(52,72,74,.72)'; g.font='600 15px '+FONT;
     g.fillText(isLeft?'TAP  TO  OPEN':'MEME  YEARBOOK',w/2,h*0.905);
   });
+}
+
+/* 门扇背面：同一块拉丝面板，但没有铭牌（铭牌只在朝走廊的一面） */
+function doorBackTexture(isLeft){
+  const flip=!isLeft;   // 背面 UV 是镜像的，位置参数跟着翻，拿到的物理位置才和正面一致
+  return canvasTex(360,470,(g,w,h)=>{
+    const lg=g.createLinearGradient(0,0,w,0);
+    lg.addColorStop(0,'#a9a69e'); lg.addColorStop(.14,'#d2cfc6');
+    lg.addColorStop(.62,'#c6c3ba'); lg.addColorStop(1,'#9d9a92');
+    g.fillStyle=lg; g.fillRect(0,0,w,h);
+    for(let x=0;x<w;x+=3){
+      g.fillStyle='rgba(255,255,255,'+(0.03+Math.random()*0.05).toFixed(3)+')';
+      g.fillRect(x,0,1,h);
+    }
+    g.strokeStyle='rgba(152,150,142,.5)'; g.lineWidth=3; g.strokeRect(13,13,w-26,h-26);
+    const gw=w*0.42, gh=h*0.5, gy=h*0.15;
+    const gx=flip?28:w-28-gw;
+    const gg=g.createLinearGradient(gx,gy,gx+gw,gy+gh);
+    gg.addColorStop(0,'rgba(232,244,248,.92)');
+    gg.addColorStop(.45,'rgba(198,224,233,.88)');
+    gg.addColorStop(1,'rgba(220,240,246,.92)');
+    g.fillStyle=gg; g.fillRect(gx,gy,gw,gh);
+    g.strokeStyle='rgba(112,132,134,.5)'; g.lineWidth=4; g.strokeRect(gx,gy,gw,gh);
+    const hx=flip?w-46:46;
+    g.fillStyle='rgba(70,86,84,.20)'; g.fillRect(hx-7,h*0.33,15,h*0.32);
+    g.fillStyle='#565c62'; g.fillRect(hx-6,h*0.34,12,h*0.30);
+    g.fillStyle='#9aa1a8'; g.fillRect(hx-3,h*0.34,5,h*0.30);
+  });
+}
+/* 一扇门：正面朝走廊（有铭牌），背面朝展厅（无铭牌） */
+const DOOR_TEX={};
+function makeLeaf(isLeft){
+  const k=(isLeft?'L':'R');
+  if(!DOOR_TEX['f'+k]) DOOR_TEX['f'+k]=doorFaceTexture(isLeft);
+  if(!DOOR_TEX['b'+k]) DOOR_TEX['b'+k]=doorBackTexture(isLeft);
+  const edge=MAT.steel;
+  const face=std({map:DOOR_TEX['f'+k],roughness:.40,metalness:.26,envMapIntensity:.65});
+  const back=std({map:DOOR_TEX['b'+k],roughness:.44,metalness:.22,envMapIntensity:.60});
+  const m=new THREE.Mesh(new THREE.BoxGeometry(2.31,3.0,0.08),[edge,edge,edge,edge,face,back]);
+  m.castShadow=true; m.receiveShadow=true;
+  return m;
 }
 
 /* ============================ 海报 / 展板 / 年份墙 贴图 ============================ */
@@ -650,6 +704,15 @@ function roomPanelTexture(label,body,accent,idx){
     g.fillText('网络热梗传播密码  ·  数字化档案',48,h-40);
   });
 }
+const YEAR_MAT={};
+function yearPanelMat(j){
+  if(YEAR_MAT[j]) return YEAR_MAT[j];
+  const Y=YEARS[j];
+  const m=new THREE.MeshBasicMaterial({map:yearPanelTexture(Y.y,Y.list,Y.a),
+    side:THREE.DoubleSide,toneMapped:true});
+  m.userData.shared=true;   // 复用材质：重建世界时不要 dispose
+  YEAR_MAT[j]=m; return m;
+}
 function yearPanelTexture(y,list,accent){
   return canvasTex(900,520,(g,w,h)=>{
     g.fillStyle='#fbfdfc'; g.fillRect(0,0,w,h);
@@ -712,7 +775,7 @@ const state={gallery:-1};
 
 function buildCorridor(){
   area='corridor'; state.gallery=-1; clearWorld();
-  scene.background.set('#e9eeef'); scene.fog=new THREE.Fog('#e9eeef',24,140);
+  scene.background.set('#e9eeef'); scene.fog=new THREE.Fog('#e9eeef',26,110);   // 与大展厅同一套雾，跨区不跳色
   setFov(56);
   camera.position.set(-0.58,1.65,2.4); camera.rotation.set(0,0,0);
   syncShadow();
@@ -886,59 +949,44 @@ function buildCorridor(){
   };
   endWall(-8.2,-2.35,0,5.6); endWall(2.35,8.2,0,5.6); endWall(-2.35,2.35,3.05,5.6);
 
-  // 门洞后的纵深景片：开门后要看得出"里面还有空间"，而不是一块白板
-  const depthTex=canvasTex(760,500,(g,w,h)=>{
-    const vx=w/2, vy=h*0.42, fw=w*0.33, fh=h*0.25;
-    const fx=vx-fw/2, fy=vy-fh/2;
-    const poly=(pts,fill)=>{ g.beginPath(); g.moveTo(pts[0][0],pts[0][1]);
-      for(let i=1;i<pts.length;i++) g.lineTo(pts[i][0],pts[i][1]);
-      g.closePath(); g.fillStyle=fill; g.fill(); };
-    poly([[0,0],[w,0],[fx+fw,fy],[fx,fy]],'#ccd7d8');
-    poly([[0,0],[fx,fy],[fx,fy+fh],[0,h]],'#c1ccce');
-    poly([[w,0],[fx+fw,fy],[fx+fw,fy+fh],[w,h]],'#b3bfc1');
-    poly([[0,h],[w,h],[fx+fw,fy+fh],[fx,fy+fh]],'#8b979a');
-    g.fillStyle='#edf6f5'; g.fillRect(fx,fy,fw,fh);
-    // 远墙上的年份，暗示时间轴
-    g.textAlign='center'; g.textBaseline='middle'; g.fillStyle='rgba(38,72,76,.42)';
-    g.font='700 26px '+FONT;
-    g.fillText('2010 — 2023',fx+fw*0.5,fy+fh*0.50);
-    g.strokeStyle='rgba(38,72,76,.18)'; g.lineWidth=2;
-    g.beginPath(); g.moveTo(fx+fw*0.22,fy+fh*0.72); g.lineTo(fx+fw*0.78,fy+fh*0.72); g.stroke();
-    // 地面反光
-    g.beginPath(); g.moveTo(vx-fw*0.30,fy+fh); g.lineTo(vx+fw*0.30,fy+fh);
-    g.lineTo(w*0.86,h); g.lineTo(w*0.14,h); g.closePath();
-    const rg=g.createLinearGradient(0,fy+fh,0,h);
-    rg.addColorStop(0,'rgba(255,255,255,.62)'); rg.addColorStop(1,'rgba(255,255,255,.04)');
-    g.fillStyle=rg; g.fill();
-    // 边缘雾化，弱化"它是一张平面"
-    const fg2=g.createRadialGradient(vx,vy,h*0.16,w/2,h/2,w*0.66);
-    fg2.addColorStop(0,'rgba(233,238,239,0)');
-    fg2.addColorStop(1,'rgba(233,238,239,.92)');
-    g.fillStyle=fg2; g.fillRect(0,0,w,h);
-  });
-  const depthPlate=plane(7.6,4.8,new THREE.MeshBasicMaterial({map:depthTex}));
-  depthPlate.position.set(0,2.4,-56.5); world.add(depthPlate);
+  /* 门洞进深 0.62 m：墙上是一个"有厚度的洞"，站在走廊里能看见洞的侧壁与洞口下沿。
+     这一层厚度是"门"与"墙上挖个洞"的分界线，之前完全没有。 */
+  const ZJ=Z_END-0.62;
+  for(const s of [-1,1]){
+    const rv=plane(0.62,3.05,MAT.jamb);
+    rv.position.set(s*2.35,1.525,Z_END-0.31);
+    rv.rotation.y=s>0?-Math.PI/2:Math.PI/2;
+  }
+  const lintel=plane(4.70,0.62,MAT.jamb);
+  lintel.position.set(0,3.048,Z_END-0.31); lintel.rotation.x=Math.PI/2;
+  box(4.72,0.016,0.64,0,0.008,Z_END-0.31,MAT.plinth);   // 门槛石
+  box(4.70,0.010,0.075,0,0.019,Z_END-0.18,MAT.seam);    // 门轨
 
-  // 门框 + 门槛
-  box(0.07,3.05,0.14,-2.35,1.52,Z_END+0.02,MAT.dark);
-  box(0.07,3.05,0.14, 2.35,1.52,Z_END+0.02,MAT.dark);
-  box(4.80,0.07,0.14,0,3.05,Z_END+0.02,MAT.dark);
-  box(4.72,0.03,0.18,0,0.015,Z_END+0.05,MAT.seam);
+  /* 门后不是画片：把大展厅第一段真实几何建出来。
+     开门后透视会随视角变化、天花板在门楣上方陡然升高，跨过门槛时与 buildHall 同材质同坐标。 */
+  hallForecourt();
+
+  /* 门开时溢到走廊地面的暖光，opacity 跟 doorT 联动（见主循环） */
+  const spillMat=new THREE.MeshBasicMaterial({map:SPILL_TEX,transparent:true,opacity:0,
+    blending:THREE.AdditiveBlending,depthWrite:false,color:0xffe0b4});
+  const spill=plane(5.4,3.6,spillMat);
+  spill.rotation.x=-Math.PI/2; spill.position.set(0,0.012,Z_END+1.75);
+  PORTAL.spill=spillMat;
+
+  // 门框（贴在洞口前沿）
+  box(0.10,3.05,0.10,-2.36,1.525,Z_END-0.03,MAT.dark);
+  box(0.10,3.05,0.10, 2.36,1.525,Z_END-0.03,MAT.dark);
+  box(4.82,0.10,0.10,0,3.05,Z_END-0.03,MAT.dark);
 
   // 双扇门：左门轴在 x=-2.34，右门轴在 x=+2.34
   const DW=2.31, DH=3.00;
-  const leafL=new THREE.Mesh(new THREE.BoxGeometry(DW,DH,0.08),
-    std({map:doorFaceTexture(true),roughness:.40,metalness:.26,envMapIntensity:.65}));
-  leafL.position.set(DW/2,DH/2+0.02,0);
-  leafL.castShadow=true; leafL.receiveShadow=true; leafL.userData.door=1;
-  const leafR=new THREE.Mesh(new THREE.BoxGeometry(DW,DH,0.08),
-    std({map:doorFaceTexture(false),roughness:.40,metalness:.26,envMapIntensity:.65}));
-  leafR.position.set(-DW/2,DH/2+0.02,0);
-  leafR.castShadow=true; leafR.receiveShadow=true; leafR.userData.door=1;
+  const leafL=makeLeaf(true);  leafL.position.set(DW/2,DH/2+0.02,0); leafL.userData.door=1;
+  const leafR=makeLeaf(false); leafR.position.set(-DW/2,DH/2+0.02,0); leafR.userData.door=1;
 
   const gateL=new THREE.Group(), gateR=new THREE.Group();
-  gateL.position.set(-2.34,0,Z_END);
-  gateR.position.set( 2.34,0,Z_END);
+  // 门扇退进洞口 0.26 m：关门时能看到门缝的凹进，开门时门扇藏在洞内
+  gateL.position.set(-2.34,0,Z_END-0.26);
+  gateR.position.set( 2.34,0,Z_END-0.26);
   gateL.add(leafL); gateR.add(leafR);
   world.add(gateL); world.add(gateR);
   DOORLEAF.L=gateL; DOORLEAF.R=gateR;
@@ -1089,8 +1137,8 @@ const H_Z0=-52, H_Z1=-100, H_HW=4.9, H_H=5.2;
 const ZONE_Z=[]; for(let j=0;j<7;j++) ZONE_Z.push(-57.5-j*6.4);
 
 function buildHall(){
-  area='hall'; state.gallery=-1; clearWorld();
-  scene.background.set('#eaeff0'); scene.fog=new THREE.Fog('#eaeff0',26,110);
+  area='hall'; state.gallery=-1; clearWorld(); PORTAL.spill=null; PORTAL.lamp=null;
+  scene.background.set('#e9eeef'); scene.fog=new THREE.Fog('#e9eeef',26,110);
   setFov(52);
   camera.position.set(0,1.7,-53.4); camera.rotation.set(0,0,0);
   syncShadow();
@@ -1120,6 +1168,32 @@ function buildHall(){
   };
   nw(-H_HW,-2.35,0,H_H); nw(2.35,H_HW,0,H_H); nw(-2.35,2.35,3.05,H_H);
   box(4.74,0.05,0.06,0,3.05,H_Z0-0.02,MAT.trim);
+  /* 门洞内壁 + 敞着的两扇门 + 门后一小段走廊：
+     否则从展厅回头，门只是一块空洞（对面世界的几何在走廊模式里才建）。 */
+  for(const s of [-1,1]){
+    const rv=plane(0.62,3.05,MAT.jamb);
+    rv.position.set(s*2.35,1.525,H_Z0+0.31); rv.rotation.y=s>0?-Math.PI/2:Math.PI/2;
+  }
+  const lin2=plane(4.70,0.62,MAT.jamb);
+  lin2.position.set(0,3.048,H_Z0+0.31); lin2.rotation.x=Math.PI/2;
+  for(const sgn of [-1,1]){
+    const g=new THREE.Group();
+    g.position.set(sgn*2.34,0,H_Z0-0.26); g.rotation.y=-sgn*DOOR_OPEN;
+    const leaf=makeLeaf(sgn<0);
+    leaf.position.set(-sgn*2.31/2,1.52,0);
+    g.add(leaf); world.add(g);
+  }
+  {
+    const zA=H_Z0, zB=-22.0, ln=Math.abs(zB-zA), zc2=(zA+zB)/2;   // 深 30 m：回看时是一条走廊，不是一堵墙
+    const sf=plane(5.4,ln,MAT.floor); sf.rotation.x=-Math.PI/2; sf.position.set(0,0,zc2);
+    for(const s of [-1,1]){
+      const w=plane(ln,3.05,MAT.wall); w.position.set(s*2.70,1.525,zc2); w.rotation.y=s>0?-Math.PI/2:Math.PI/2;
+    }
+    const c=plane(5.4,ln,MAT.ceil); c.rotation.x=Math.PI/2; c.position.set(0,3.05,zc2);
+    for(let k=0;k<10;k++) box(2.32,0.03,0.08,0,3.04,zA+1.5+k*2.9,MAT.strip);
+    const endw=plane(5.4,3.05,MAT.jamb); endw.position.set(0,1.525,zB); endw.rotation.y=Math.PI;
+    const stubLight=new THREE.PointLight(0xfff1dd,14,20,1.7); stubLight.position.set(0,2.5,zA+5.0); world.add(stubLight);
+  }
   box(0.05,3.05,0.06,-2.35,1.52,H_Z0-0.02,MAT.trim);
   box(0.05,3.05,0.06,2.35,1.52,H_Z0-0.02,MAT.trim);
   const far=plane(H_HW*2,H_H,MAT.wall); far.position.set(0,H_H/2,H_Z1);
@@ -1157,7 +1231,7 @@ function buildHall(){
     const lx=x-side*0.06, fx=lx-side*0.008;
     const labCard=plane(2.74,1.62,MAT.card);
     labCard.position.set(lx+side*0.006,1.80,zc); labCard.rotation.y=ry;
-    const lab=texPlane(2.62,1.50,yearPanelTexture(Y.y,Y.list,Y.a),lx,1.80,zc,ry);
+    const lab=texPlane(2.62,1.50,null,lx,1.80,zc,ry,yearPanelMat(j));
     lab.userData.year=j; targets.push(lab);
     box(0.05,0.05,2.86,fx,2.565,zc,MAT.frame);
     box(0.05,0.05,2.86,fx,1.035,zc,MAT.frame);
@@ -1169,6 +1243,68 @@ function buildHall(){
   });
 
   setUI('hall');
+}
+
+/* ==================== 走廊模式下"门后的那一段展厅" ====================
+   为什么要有它：以前门后放的是 z=-56.5 一张画片，开门后看到的是一幅画，
+   跨过门槛再淡入淡出成大展厅，两段空间接不上。这里把大展厅第一段
+   的真实几何建在走廊世界里的同坐标上（同尺寸、同材质、同展签画法），
+   于是开门就能看见真的房间，透视随视角移动，跨过门槛时坐标连续。 */
+const HFC_Z1=H_Z1;   // 建到真正的远端墙：门洞里必须看得见尽头
+function hallForecourt(){
+  const z0=H_Z0, z1=HFC_Z1, len=Math.abs(z1-z0), cz=(z0+z1)/2;
+
+  const fl=plane(H_HW*2,len,MAT.floorHall); fl.rotation.x=-Math.PI/2; fl.position.set(0,0,cz);
+  for(let k=0;k<14;k++) box(H_HW*2,0.004,0.026,0,0.004,z0-2-k*3.2,MAT.seam);
+  for(const s of [-1,1]){
+    const w=plane(len,H_H,MAT.wall);
+    w.position.set(s*H_HW,H_H/2,cz); w.rotation.y=s>0?-Math.PI/2:Math.PI/2;
+  }
+  for(const s of [-1,1]){
+    const c=plane(1.55,len,MAT.ceil); c.rotation.x=Math.PI/2; c.position.set(s*(1.95+0.775),H_H,cz);
+    box(0.02,0.30,len,s*1.95,H_H+0.15,cz,MAT.trim);
+    box(0.04,0.05,len,s*1.95,H_H+0.005,cz,MAT.seam);
+    box(0.14,0.02,len,s*4.5,H_H-0.03,cz,MAT.strip);
+  }
+  const cove=plane(3.9,len,MAT.strip); cove.rotation.x=Math.PI/2; cove.position.set(0,H_H+0.28,cz);
+  for(let k=0;k<13;k++) box(3.86,0.04,0.09,0,H_H+0.14,z0-3-k*3.2,MAT.strip);
+  floorStreak(3.8,len,0,cz,0.11,0xdfeef2);
+  // 近门槛那 0.8 m 不做接触暗角：门里要比门外亮
+  floorAOBoth(H_HW*2,len-0.9,0,cz-0.45,0.62);
+  box(0.07,0.005,len-2,0,0.005,cz,bas({color:0xdbe2e2}));
+
+  // 远端墙 + 年份题字：门洞里必须看得见底，否则就是一个白洞
+  const farW=plane(H_HW*2,H_H,MAT.wall); farW.position.set(0,H_H/2,z1);
+  const farS=texPlane(5.2,0.7,textTexture('2010 ——— 2023',44,'#2a5b5c',1024,128),0,H_H-1.4,z1+0.05,0);
+  farS.material.transparent=true;
+
+  // 最近的两个年份展区（左手 2010 / 右手 2017）：站到门口就能认出这是大展厅
+  [0,7].forEach(j=>{
+    const Y=YEARS[j], side=j<7?-1:1, k=j<7?j:j-7, zc=ZONE_Z[k];
+    const x=side*(H_HW-0.05), ry=side>0?-Math.PI/2:Math.PI/2;
+    const lx=x-side*0.06, fx=lx-side*0.008;
+    const num=texPlane(1.5,1.5,canvasTex(384,384,(g,w,h)=>{
+      g.clearRect(0,0,w,h); g.textAlign='center'; g.textBaseline='middle';
+      g.fillStyle=Y.a; g.globalAlpha=.52; g.font='700 150px '+FONT;
+      g.fillText(String(Y.y),w/2,h/2+8);
+    }),x-side*0.04,3.78,zc,ry);
+    num.material.transparent=true;
+    const labCard=plane(2.74,1.62,MAT.card);
+    labCard.position.set(lx+side*0.006,1.80,zc); labCard.rotation.y=ry;
+    const lab=texPlane(2.62,1.50,null,lx,1.80,zc,ry,yearPanelMat(j));
+    lab.userData.year=j; targets.push(lab);
+    box(0.05,0.05,2.86,fx,2.565,zc,MAT.frame);
+    box(0.05,0.05,2.86,fx,1.035,zc,MAT.frame);
+    box(0.05,1.66,0.05,fx,1.80,zc+1.405,MAT.frame);
+    box(0.05,1.66,0.05,fx,1.80,zc-1.405,MAT.frame);
+    box(0.30,0.34,2.8,side*(H_HW-0.28),0.17,zc,MAT.trim);
+    floorGlow(1.7,3.0,side*(H_HW-1.0),zc,side,new THREE.Color(Y.a).getHex(),0.24);
+  });
+
+  // 门内一盏暖光：走廊冷白、展厅暖白，过门时色温一变，两空间就分开了
+  const pl=new THREE.PointLight(0xffe7c8,12,9,1.8);
+  pl.position.set(0,4.2,-57.4); world.add(pl);
+  PORTAL.lamp=pl;
 }
 
 /* ============================ UI ============================ */
@@ -1214,19 +1350,38 @@ let yaw=0,pitch=0,down=null,pinch=0;
 function applyRot(){ camera.rotation.y=yaw; camera.rotation.x=pitch; }
 function clamp(){
   const p=camera.position;
-  if(area==='corridor'){ p.x=THREE.MathUtils.clamp(p.x,-2.1,2.1); p.z=THREE.MathUtils.clamp(p.z,-51.6,2.8); }
-  else if(area==='hall'){ p.x=THREE.MathUtils.clamp(p.x,-3.9,3.9); p.z=THREE.MathUtils.clamp(p.z,-98.4,-52.3); }
+  if(area==='corridor'){
+    // 门关着就停在门槛外 0.5 m；门开了才能踩到洞口
+    const zMin = doorT>0.99 ? Z_END-0.95 : Z_END+0.50;
+    p.x=THREE.MathUtils.clamp(p.x,-2.05,2.05); p.z=THREE.MathUtils.clamp(p.z,zMin,2.8);
+  }
+  else if(area==='hall'){
+    p.x=THREE.MathUtils.clamp(p.x,-3.9,3.9); p.z=THREE.MathUtils.clamp(p.z,-98.4,Z_END-0.10);
+  }
   else { p.x=THREE.MathUtils.clamp(p.x,-3.3,3.3); p.z=THREE.MathUtils.clamp(p.z,-5.0,2.5); }
 }
 function move(v){
   const f=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
   camera.position.addScaledVector(f,v);
   clamp(); updateLoc();
-  // 区域切换：走廊尽头 <-> 大展厅
-  if(area==='corridor' && camera.position.z<=-51.6 && Math.abs(camera.position.x)<2.0 && doorT>0.86){
-    crossFade(()=>buildHall());
-  } else if(area==='hall' && camera.position.z>=-52.7 && Math.abs(camera.position.x)<2.0){
-    crossFade(()=>{ buildCorridor(); camera.position.set(0,1.65,-49.6); });
+  if(performance.now()<portalUntil) return;   // 刚跨完区，先别判定，免得在门槛上反复横跳
+  /* 门洞是唯一通路：门没开到底，走廊走到头也过不去。
+     跨区不做黑场、不挪相机 —— 两个世界用的是同一套坐标（门后那段展厅
+     本来就是按大展厅的尺寸/材质建的），换的只是"另半边有没有建出来"，
+     站位与朝向原样保留，所以看上去就是一直往前走。 */
+  if(area==='corridor' && doorT>0.99 && camera.position.z<=Z_END-0.90 && Math.abs(camera.position.x)<1.95){
+    const px=camera.position.x, pz=camera.position.z;
+    portalUntil=performance.now()+600;
+    buildHall();
+    camera.position.set(px,1.70,pz); clamp(); applyRot(); syncShadow();
+  } else if(area==='hall' && camera.position.z>=Z_END-0.40 && Math.abs(camera.position.x)<1.95){
+    const px=camera.position.x, pz=camera.position.z;
+    portalUntil=performance.now()+600;
+    buildCorridor();
+    camera.position.set(px,1.65,pz);
+    doorT=1; doorTarget=1;             // 回头看见的门是开着的，不是刚关上
+    if(DOORLEAF.L){ DOORLEAF.L.rotation.y=DOOR_OPEN; DOORLEAF.R.rotation.y=-DOOR_OPEN; }
+    clamp(); applyRot(); syncShadow();
   }
 }
 function pick(e){
@@ -1242,7 +1397,7 @@ function pick(e){
     return;
   }
   if(o.userData.gallery!==undefined && area==='corridor'){ buildRoom(o.userData.gallery); return; }
-  if(o.userData.year!==undefined && area==='hall'){
+  if(o.userData.year!==undefined && (area==='hall'||area==='corridor')){
     const Y=YEARS[o.userData.year];
     showInfo(Y.y+' 年 · 年度热词',Y.list.join(' · ')); return;
   }
@@ -1328,7 +1483,12 @@ function backToCorridor(){
 }
 document.querySelector('#back').onclick=()=>{
   document.querySelector('#info').style.display='none';
-  if(area==='hall'){ buildCorridor(); camera.position.set(0,1.65,-49.6); clamp(); syncShadow(); }
+  if(area==='hall'){
+    buildCorridor(); camera.position.set(0,1.65,-49.6);
+    doorT=1; doorTarget=1;
+    if(DOORLEAF.L){ DOORLEAF.L.rotation.y=DOOR_OPEN; DOORLEAF.R.rotation.y=-DOOR_OPEN; }
+    clamp(); syncShadow();
+  }
   else backToCorridor();
 };
 document.querySelector('#forward').onclick=()=>{
@@ -1370,7 +1530,7 @@ if(QS.has('x')&&QS.get('area')!=='hall') camera.position.x=parseFloat(QS.get('x'
 if(QS.has('z')||QS.has('x')){ clamp(); syncShadow(); updateLoc(); }
 if(QS.has('yaw')){ yaw=parseFloat(QS.get('yaw')); applyRot(); }
 /* 调试：?door=1 门初始打开 */
-if(QS.get('door')==='1'){ doorT=1; doorTarget=1; if(DOORLEAF.L) DOORLEAF.L.rotation.y=1.36; if(DOORLEAF.R) DOORLEAF.R.rotation.y=-1.36; }
+if(QS.get('door')==='1'){ doorT=1; doorTarget=1; if(DOORLEAF.L) DOORLEAF.L.rotation.y=DOOR_OPEN; if(DOORLEAF.R) DOORLEAF.R.rotation.y=-DOOR_OPEN; if(PORTAL.spill) PORTAL.spill.opacity=0.06; }
 
 (function loop(){
   requestAnimationFrame(loop);
@@ -1378,11 +1538,12 @@ if(QS.get('door')==='1'){ doorT=1; doorTarget=1; if(DOORLEAF.L) DOORLEAF.L.rotat
   if(doorT!==doorTarget){
     doorT += (doorTarget-doorT)*0.14;
     if(Math.abs(doorTarget-doorT)<0.004) doorT=doorTarget;
-    const a=doorT*1.36;
+    const a=doorT*DOOR_OPEN;
     if(DOORLEAF.L) DOORLEAF.L.rotation.y= a;
     if(DOORLEAF.R) DOORLEAF.R.rotation.y=-a;
     updateLoc();
   }
+  if(PORTAL.spill) PORTAL.spill.opacity=doorT*0.06;
   syncShadow();
   renderer.render(scene,camera);
 })();
