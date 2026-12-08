@@ -395,39 +395,164 @@ function drawParagraph(g,text,x,y,maxW,maxLines,size,lineRatio,color){
   return y+(lines.length)*s*lineRatio;
 }
 
+/* ============================ 可开合双开门 ============================ */
+/* 门状态：0 = 关闭，1 = 全开。两扇门绕门轴旋转 */
+let doorT=0, doorTarget=0;
+const DOORLEAF={L:null,R:null};
+/* 门面：竖向拉丝金属 + 磨砂玻璃 + 长把手。isLeft 决定把手与玻璃窗落在哪一侧 */
+function doorFaceTexture(isLeft){
+  return canvasTex(360,470,(g,w,h)=>{
+    const lg=g.createLinearGradient(0,0,w,0);
+    lg.addColorStop(0,'#b4b1a8'); lg.addColorStop(.14,'#d9d6cd');
+    lg.addColorStop(.62,'#cdcac1'); lg.addColorStop(1,'#a5a29a');
+    g.fillStyle=lg; g.fillRect(0,0,w,h);
+    for(let x=0;x<w;x+=3){
+      g.fillStyle='rgba(255,255,255,'+(0.03+Math.random()*0.055).toFixed(3)+')';
+      g.fillRect(x,0,1,h);
+    }
+    g.strokeStyle='rgba(158,156,148,.5)'; g.lineWidth=3; g.strokeRect(13,13,w-26,h-26);
+    g.strokeStyle='rgba(255,255,255,.55)'; g.lineWidth=1.5; g.strokeRect(17,17,w-34,h-34);
+    // 磨砂玻璃窗（靠门轴一侧的竖长条）
+    const gw=w*0.42, gh=h*0.5, gy=h*0.15;
+    const gx=isLeft?28:w-28-gw;
+    const gg=g.createLinearGradient(gx,gy,gx+gw,gy+gh);
+    gg.addColorStop(0,'rgba(238,249,252,.95)');
+    gg.addColorStop(.45,'rgba(203,229,238,.90)');
+    gg.addColorStop(1,'rgba(226,244,249,.95)');
+    g.fillStyle=gg; g.fillRect(gx,gy,gw,gh);
+    g.strokeStyle='rgba(118,138,140,.55)'; g.lineWidth=4; g.strokeRect(gx,gy,gw,gh);
+    for(let i=1;i<3;i++){
+      g.fillStyle='rgba(148,156,154,.42)';
+      g.fillRect(gx,gy+gh*i/3-2,gw,4);
+    }
+    // 把手：竖长条，靠近中缝一侧
+    const hx=isLeft?w-46:46;
+    g.fillStyle='rgba(70,86,84,.22)'; g.fillRect(hx-7,h*0.33,15,h*0.32);
+    g.fillStyle='#565c62'; g.fillRect(hx-6,h*0.34,12,h*0.30);
+    g.fillStyle='#9aa1a8'; g.fillRect(hx-3,h*0.34,5,h*0.30);
+    g.fillStyle='#43494f';
+    g.beginPath(); g.arc(hx,h*0.34,7,0,Math.PI*2); g.fill();
+    g.beginPath(); g.arc(hx,h*0.64,7,0,Math.PI*2); g.fill();
+    // 门上铭牌
+    g.textAlign='center'; g.textBaseline='middle';
+    g.fillStyle='#31474a'; g.font='600 22px '+FONT;
+    g.fillText(isLeft?'点  击  开  门':'梗年鉴 · 时间轴',w/2,h*0.845);
+    g.fillStyle='rgba(52,72,74,.72)'; g.font='600 15px '+FONT;
+    g.fillText(isLeft?'TAP  TO  OPEN':'MEME  YEARBOOK',w/2,h*0.905);
+  });
+}
+
 /* ============================ 海报 / 展板 / 年份墙 贴图 ============================ */
-function posterTexture(d,idx){
-  return canvasTex(512,584,(g,w,h)=>{
-    const bandH=372;
+/* 真实梗图：assets/memes/<id>.jpg
+   图片加载完成后重绘同一张 canvas，材质句柄不变 —— 不需要重建场景。
+   缺图的梗自动回退到原来的彩色封面。 */
+const MEME_IMG={}, MEME_BAD={}, MEME_WAIT={}, MEME_LOADING={};
+function loadMeme(id,cb){
+  if(MEME_IMG[id]){ cb(MEME_IMG[id]); return; }
+  if(MEME_BAD[id]){ cb(null); return; }
+  (MEME_WAIT[id]=MEME_WAIT[id]||[]).push(cb);
+  if(MEME_LOADING[id]) return;
+  MEME_LOADING[id]=1;
+  const im=new Image();
+  const done=v=>{ MEME_LOADING[id]=0; (MEME_WAIT[id]||[]).forEach(f=>f(v)); MEME_WAIT[id]=[]; };
+  im.onload=()=>{ MEME_IMG[id]=im; done(im); };
+  im.onerror=()=>{ MEME_BAD[id]=1; done(null); };
+  im.src='assets/memes/'+id+'.jpg';
+}
+/* 查不到影像资料的梗：做成统一的"档案待补"卡，而不是留一块彩色色块 */
+function drawPoster(g,w,h,d,idx,img,missing){
+  const bandH=372;
+  g.clearRect(0,0,w,h);
+  if(!img && missing){
+    g.fillStyle='#2e3a3c'; g.fillRect(0,0,w,h);
+    // 网格底纹
+    g.strokeStyle='rgba(255,255,255,.055)'; g.lineWidth=1;
+    for(let x=0;x<w;x+=34){ g.beginPath(); g.moveTo(x,0); g.lineTo(x,bandH); g.stroke(); }
+    for(let y=0;y<bandH;y+=34){ g.beginPath(); g.moveTo(0,y); g.lineTo(w,y); g.stroke(); }
+    // 中央虚线档案框
+    g.setLineDash([9,9]); g.strokeStyle='rgba(255,255,255,.26)'; g.lineWidth=2;
+    g.strokeRect(86,56,w-172,176); g.setLineDash([]);
+    g.textAlign='center'; g.textBaseline='middle';
+    g.fillStyle='rgba(255,255,255,.68)'; g.font='700 26px '+FONT;
+    g.fillText('影 像 待 补',w/2,118);
+    g.fillStyle='rgba(255,255,255,.34)'; g.font='600 14px '+FONT;
+    g.fillText('IMAGE  MISSING',w/2,154);
+    g.fillStyle='rgba(255,255,255,.28)'; g.font='600 13px '+FONT;
+    g.fillText('此处征集影像线索',w/2,192);
+    // 顶部与底部压深，保持与照片海报同一套版式
+    const tg=g.createLinearGradient(0,0,0,130);
+    tg.addColorStop(0,'rgba(14,20,22,.42)'); tg.addColorStop(1,'rgba(14,20,22,0)');
+    g.fillStyle=tg; g.fillRect(0,0,w,130);
+    const bg2=g.createLinearGradient(0,bandH-214,0,bandH);
+    bg2.addColorStop(0,'rgba(14,20,22,0)'); bg2.addColorStop(1,'rgba(14,20,22,.62)');
+    g.fillStyle=bg2; g.fillRect(0,bandH-214,w,214);
+    g.strokeStyle='rgba(255,255,255,.24)'; g.lineWidth=2; g.strokeRect(20,20,w-40,bandH-40);
+    // 下部米白信息条
+    g.fillStyle='#fbfaf6'; g.fillRect(0,bandH,w,h-bandH);
+    g.fillStyle='rgba(150,140,120,.22)'; g.fillRect(0,bandH,w,2);
+  } else if(img){
+    // 照片 cover 裁切到上半版
+    const tr=w/bandH;
+    const ir=img.width/img.height;
+    let sx=0,sy=0,sw=img.width,sh=img.height;
+    if(ir>tr){ sw=img.height*tr; sx=(img.width-sw)/2; }
+    else { sh=img.width/tr; sy=Math.max(0,(img.height-sh)*0.38); }
+    g.fillStyle='#20282b'; g.fillRect(0,0,w,bandH);
+    g.drawImage(img,sx,sy,sw,sh,0,0,w,bandH);
+    // 轻微压色，抹平网图的饱和度差异
+    g.fillStyle='rgba(250,248,243,.15)'; g.fillRect(0,0,w,bandH);
+    // 顶部暗角托住年份字
+    const vg=g.createLinearGradient(0,0,0,140);
+    vg.addColorStop(0,'rgba(20,28,30,.44)'); vg.addColorStop(1,'rgba(20,28,30,0)');
+    g.fillStyle=vg; g.fillRect(0,0,w,140);
+    // 底部压深，托住梗名
+    const bg=g.createLinearGradient(0,bandH-214,0,bandH);
+    bg.addColorStop(0,'rgba(18,26,28,0)'); bg.addColorStop(.55,'rgba(18,26,28,.44)');
+    bg.addColorStop(1,'rgba(18,26,28,.76)');
+    g.fillStyle=bg; g.fillRect(0,bandH-214,w,214);
+    g.strokeStyle='rgba(255,255,255,.40)'; g.lineWidth=2; g.strokeRect(20,20,w-40,bandH-40);
+  } else {
     g.fillStyle='#fbfaf6'; g.fillRect(0,0,w,h);
     const lg=g.createLinearGradient(0,0,w,bandH);
     lg.addColorStop(0,d.accent); lg.addColorStop(1,'#253238');
     g.fillStyle=lg; g.fillRect(0,0,w,bandH);
-    // 细描边
     g.strokeStyle='rgba(255,255,255,.42)'; g.lineWidth=2; g.strokeRect(20,20,w-40,bandH-40);
-    // 年份
-    g.fillStyle='rgba(255,255,255,.86)'; g.font='600 26px '+FONT; g.textAlign='right'; g.textBaseline='alphabetic';
-    g.fillText(d.year,w-44,64);
-    g.textAlign='left'; g.fillStyle='rgba(255,255,255,.62)'; g.font='600 15px '+FONT;
-    g.fillText('MEME  ARCHIVE  '+String(idx+1).padStart(2,'0'),44,62);
-    // 梗名（自动换行 + 缩放）
-    g.textAlign='left'; g.textBaseline='alphabetic'; g.fillStyle='#ffffff';
-    let s=76, lines=[];
-    for(;s>=34;s--){
-      g.font='700 '+s+'px '+FONT;
-      lines=wrapLines(g,d.name,w-88);
-      if(lines.length<=2 && g.measureText(d.name).width<w-88) break;
-      if(lines.length<=2) break;
-    }
-    lines=lines.slice(0,2);
-    const baseY=bandH-88-(lines.length-1)*s*1.12;
-    lines.forEach((ln,i)=>g.fillText(ln,44,baseY+i*s*1.12));
-    // 底部信息
-    g.fillStyle='#20464a'; g.font='600 22px '+FONT; g.textAlign='left';
-    g.fillText(d.year+' 年度 · 主题展厅',44,h-42);
-    g.fillStyle='#6d8a87'; g.font='600 20px '+FONT; g.textAlign='right';
-    g.fillText('点击进入  →',w-44,h-42);
-  });
+    g.fillStyle='#fbfaf6'; g.fillRect(0,bandH,w,h-bandH);
+  }
+  // 年份 / 编号
+  g.fillStyle='rgba(255,255,255,.88)'; g.font='600 26px '+FONT;
+  g.textAlign='right'; g.textBaseline='alphabetic'; g.fillText(d.year,w-44,64);
+  g.textAlign='left'; g.fillStyle='rgba(255,255,255,.66)'; g.font='600 15px '+FONT;
+  g.fillText('MEME  ARCHIVE  '+String(idx+1).padStart(2,'0'),44,62);
+  // 梗名
+  g.textAlign='left'; g.textBaseline='alphabetic'; g.fillStyle='#ffffff';
+  let s=72, lines=[];
+  for(;s>=30;s--){
+    g.font='700 '+s+'px '+FONT;
+    lines=wrapLines(g,d.name,w-88);
+    if(lines.length<=2 && g.measureText(d.name).width<w-88) break;
+    if(lines.length<=2) break;
+  }
+  lines=lines.slice(0,2);
+  const baseY=bandH-62-(lines.length-1)*s*1.12;
+  lines.forEach((ln,i)=>g.fillText(ln,44,baseY+i*s*1.12));
+  // 下部信息
+  g.fillStyle='#20464a'; g.font='600 22px '+FONT; g.textAlign='left';
+  g.fillText(d.year+' 年度 · 主题展厅',44,h-42);
+  g.fillStyle='#6d8a87'; g.font='600 20px '+FONT; g.textAlign='right';
+  g.fillText('点击进入  →',w-44,h-42);
+}
+function posterTexture(d,idx){
+  const W=512, H=584;
+  const c=document.createElement('canvas'); c.width=W; c.height=H;
+  const g=c.getContext('2d');
+  const tex=new THREE.CanvasTexture(c);
+  tex.colorSpace=THREE.SRGBColorSpace;
+  tex.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+  const paint=(img,missing)=>{ drawPoster(g,W,H,d,idx,img,!!missing); tex.needsUpdate=true; };
+  paint(MEME_IMG[d.id]||null,false);
+  loadMeme(d.id,img=>{ if(img) paint(img,false); else paint(null,true); });
+  return tex;
 }
 function roomPanelTexture(label,body,accent,idx){
   return canvasTex(900,565,(g,w,h)=>{
@@ -622,28 +747,84 @@ function buildCorridor(){
 
   // 悬挂标牌
   const sTex=signTexture('网络热梗','传播密码',52,52);
-  const disc=new THREE.Mesh(new THREE.CircleGeometry(0.95,64),new THREE.MeshBasicMaterial({map:sTex}));
-  disc.position.set(0,2.42,-24); world.add(disc);
+  const disc=new THREE.Mesh(new THREE.CircleGeometry(0.72,64),new THREE.MeshBasicMaterial({map:sTex}));
+  disc.position.set(0,2.62,-24); world.add(disc);
   const back=disc.clone(); back.position.z=-24.03; back.rotation.y=Math.PI; world.add(back);
-  const ring=new THREE.Mesh(new THREE.TorusGeometry(0.95,0.024,10,72),MAT.steel);
-  ring.position.set(0,2.42,-24.02); world.add(ring);
-  for(const s of [-1,1]) box(0.008,CEIL_H-3.37,0.008,s*0.6,(CEIL_H+3.37)/2,-24,MAT.steel);
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(0.72,0.022,10,72),MAT.steel);
+  ring.position.set(0,2.62,-24.02); world.add(ring);
+  for(const s of [-1,1]) box(0.008,CEIL_H-3.34,0.008,s*0.46,(CEIL_H+3.34)/2,-24,MAT.steel);
 
-  // 走廊尽头：通往大展厅的门洞
+  // ============ 走廊尽头：可开合的双开门 ============
   const endWall=(xA,xB,y0,y1)=>{
     const m=plane(Math.abs(xB-xA),y1-y0,MAT.wall);
     m.position.set((xA+xB)/2,(y0+y1)/2,Z_END); world.add(m);
   };
   endWall(-8.2,-2.35,0,5.6); endWall(2.35,8.2,0,5.6); endWall(-2.35,2.35,3.05,5.6);
-  box(0.04,3.05,0.05,-2.35,1.52,Z_END+0.02,MAT.trim);
-  box(0.04,3.05,0.05,2.35,1.52,Z_END+0.02,MAT.trim);
-  box(4.72,0.05,0.05,0,3.05,Z_END+0.02,MAT.trim);
-  const endGlow=plane(4.66,3.02,new THREE.MeshBasicMaterial({color:0xf4f8f7}));
-  endGlow.position.set(0,1.51,Z_END-0.09); world.add(endGlow);
-  const hallSign=texPlane(3.8,0.62,textTexture('梗年鉴 · 时间轴大展厅',34,'#22484c',768,120),0,3.68,Z_END+0.04,0);
-  hallSign.material.transparent=true;
-  const arrow=texPlane(1.9,0.34,textTexture('2010 — 2023  按年份分区 →  继续向前',20,'#6b8785',640,112),0,3.22,Z_END+0.04,0);
-  arrow.material.transparent=true;
+
+  // 门洞后的纵深景片：开门后要看得出"里面还有空间"，而不是一块白板
+  const depthTex=canvasTex(760,500,(g,w,h)=>{
+    const vx=w/2, vy=h*0.42, fw=w*0.33, fh=h*0.25;
+    const fx=vx-fw/2, fy=vy-fh/2;
+    const poly=(pts,fill)=>{ g.beginPath(); g.moveTo(pts[0][0],pts[0][1]);
+      for(let i=1;i<pts.length;i++) g.lineTo(pts[i][0],pts[i][1]);
+      g.closePath(); g.fillStyle=fill; g.fill(); };
+    poly([[0,0],[w,0],[fx+fw,fy],[fx,fy]],'#ccd7d8');
+    poly([[0,0],[fx,fy],[fx,fy+fh],[0,h]],'#c1ccce');
+    poly([[w,0],[fx+fw,fy],[fx+fw,fy+fh],[w,h]],'#b3bfc1');
+    poly([[0,h],[w,h],[fx+fw,fy+fh],[fx,fy+fh]],'#8b979a');
+    g.fillStyle='#edf6f5'; g.fillRect(fx,fy,fw,fh);
+    // 远墙上的年份，暗示时间轴
+    g.textAlign='center'; g.textBaseline='middle'; g.fillStyle='rgba(38,72,76,.42)';
+    g.font='700 26px '+FONT;
+    g.fillText('2010 — 2023',fx+fw*0.5,fy+fh*0.50);
+    g.strokeStyle='rgba(38,72,76,.18)'; g.lineWidth=2;
+    g.beginPath(); g.moveTo(fx+fw*0.22,fy+fh*0.72); g.lineTo(fx+fw*0.78,fy+fh*0.72); g.stroke();
+    // 地面反光
+    g.beginPath(); g.moveTo(vx-fw*0.30,fy+fh); g.lineTo(vx+fw*0.30,fy+fh);
+    g.lineTo(w*0.86,h); g.lineTo(w*0.14,h); g.closePath();
+    const rg=g.createLinearGradient(0,fy+fh,0,h);
+    rg.addColorStop(0,'rgba(255,255,255,.62)'); rg.addColorStop(1,'rgba(255,255,255,.04)');
+    g.fillStyle=rg; g.fill();
+    // 边缘雾化，弱化"它是一张平面"
+    const fg2=g.createRadialGradient(vx,vy,h*0.16,w/2,h/2,w*0.66);
+    fg2.addColorStop(0,'rgba(233,238,239,0)');
+    fg2.addColorStop(1,'rgba(233,238,239,.92)');
+    g.fillStyle=fg2; g.fillRect(0,0,w,h);
+  });
+  const depthPlate=plane(7.6,4.8,new THREE.MeshBasicMaterial({map:depthTex}));
+  depthPlate.position.set(0,2.4,-56.5); world.add(depthPlate);
+
+  // 门框 + 门槛
+  box(0.07,3.05,0.14,-2.35,1.52,Z_END+0.02,MAT.dark);
+  box(0.07,3.05,0.14, 2.35,1.52,Z_END+0.02,MAT.dark);
+  box(4.80,0.07,0.14,0,3.05,Z_END+0.02,MAT.dark);
+  box(4.72,0.03,0.18,0,0.015,Z_END+0.05,MAT.seam);
+
+  // 双扇门：左门轴在 x=-2.34，右门轴在 x=+2.34
+  const DW=2.31, DH=3.00;
+  const leafL=new THREE.Mesh(new THREE.BoxGeometry(DW,DH,0.08),
+    std({map:doorFaceTexture(true),roughness:.40,metalness:.26,envMapIntensity:.65}));
+  leafL.position.set(DW/2,DH/2+0.02,0);
+  leafL.castShadow=true; leafL.receiveShadow=true; leafL.userData.door=1;
+  const leafR=new THREE.Mesh(new THREE.BoxGeometry(DW,DH,0.08),
+    std({map:doorFaceTexture(false),roughness:.40,metalness:.26,envMapIntensity:.65}));
+  leafR.position.set(-DW/2,DH/2+0.02,0);
+  leafR.castShadow=true; leafR.receiveShadow=true; leafR.userData.door=1;
+
+  const gateL=new THREE.Group(), gateR=new THREE.Group();
+  gateL.position.set(-2.34,0,Z_END);
+  gateR.position.set( 2.34,0,Z_END);
+  gateL.add(leafL); gateR.add(leafR);
+  world.add(gateL); world.add(gateR);
+  DOORLEAF.L=gateL; DOORLEAF.R=gateR;
+  targets.push(leafL,leafR);
+  // 重建走廊后门回到关闭状态
+  doorT=0; doorTarget=0;
+  gateL.rotation.y=0; gateR.rotation.y=0;
+
+  // 门楣招牌与提示
+  /* 说明：门楣 y>3.05 一律被顶棚挡死（顶棚是 y=3.05 的水平面），
+     所以"梗年鉴 · 时间轴大展厅"改写在右门扇上，见 doorFaceTexture。 */
 
   setUI('corridor');
 }
@@ -864,7 +1045,9 @@ function updateLoc(){
   const z=camera.position.z;
   const bay=Math.min(NBAY,Math.max(1,Math.floor((BAY0-z)/BAY_STEP)+1));
   const rest=Math.max(0,Math.round(z-Z_END));
-  document.querySelector('#location').textContent='第一人称视角 · 第 '+bay+' / '+NBAY+' 跨 · 距尽头 '+rest+' m';
+  let loc='第一人称视角 · 第 '+bay+' / '+NBAY+' 跨 · 距尽头 '+rest+' m';
+  if(z<-42) loc += doorT>0.8?' · 门已开，前进进入展厅':' · 点击门可开门';
+  document.querySelector('#location').textContent=loc;
 }
 function setUI(a,d){
   const $m=document.querySelector('#mode'),$l=document.querySelector('#location'),
@@ -908,7 +1091,7 @@ function move(v){
   camera.position.addScaledVector(f,v);
   clamp(); updateLoc();
   // 区域切换：走廊尽头 <-> 大展厅
-  if(area==='corridor' && camera.position.z<=-51.6 && Math.abs(camera.position.x)<2.0){
+  if(area==='corridor' && camera.position.z<=-51.6 && Math.abs(camera.position.x)<2.0 && doorT>0.86){
     buildHall();
   } else if(area==='hall' && camera.position.z>=-52.7 && Math.abs(camera.position.x)<2.0){
     buildCorridor();
@@ -922,6 +1105,11 @@ function pick(e){
   const hit=ray.intersectObjects(targets,false)[0];
   if(!hit) return;
   const o=hit.object;
+  if(o.userData.door && area==='corridor'){
+    doorTarget=doorTarget>0.5?0:1;
+    if(doorTarget>0.5) showInfo('门开了','穿过门就是「梗年鉴」时间轴大展厅。\n\n继续向前走即可进入；不进去的话，再点一下门就能关上。');
+    return;
+  }
   if(o.userData.gallery!==undefined && area==='corridor'){ buildRoom(o.userData.gallery); return; }
   if(o.userData.year!==undefined && area==='hall'){
     const Y=YEARS[o.userData.year];
@@ -1021,6 +1209,9 @@ function resize(){
 addEventListener('resize',resize);
 resize();
 
+/* 预加载全部梗图：先加载完再进走廊，避免海报"彩色封面 -> 照片"的跳变 */
+DATA.forEach(d=>loadMeme(d.id,()=>{}));
+
 buildCorridor();
 applyRot();
 
@@ -1036,9 +1227,20 @@ if(QS.has('z')&&QS.get('area')!=='hall') camera.position.z=parseFloat(QS.get('z'
 if(QS.has('x')&&QS.get('area')!=='hall') camera.position.x=parseFloat(QS.get('x'));
 if(QS.has('z')||QS.has('x')){ clamp(); syncShadow(); updateLoc(); }
 if(QS.has('yaw')){ yaw=parseFloat(QS.get('yaw')); applyRot(); }
+/* 调试：?door=1 门初始打开 */
+if(QS.get('door')==='1'){ doorT=1; doorTarget=1; if(DOORLEAF.L) DOORLEAF.L.rotation.y=1.36; if(DOORLEAF.R) DOORLEAF.R.rotation.y=-1.36; }
 
 (function loop(){
   requestAnimationFrame(loop);
+  // 门扇开合缓动：0 -> 1 绕门轴转 105°
+  if(doorT!==doorTarget){
+    doorT += (doorTarget-doorT)*0.14;
+    if(Math.abs(doorTarget-doorT)<0.004) doorT=doorTarget;
+    const a=doorT*1.36;
+    if(DOORLEAF.L) DOORLEAF.L.rotation.y= a;
+    if(DOORLEAF.R) DOORLEAF.R.rotation.y=-a;
+    updateLoc();
+  }
   syncShadow();
   renderer.render(scene,camera);
 })();
