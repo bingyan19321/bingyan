@@ -491,26 +491,33 @@ function drawPoster(g,w,h,d,idx,img,missing){
     g.fillStyle='#fbfaf6'; g.fillRect(0,bandH,w,h-bandH);
     g.fillStyle='rgba(150,140,120,.22)'; g.fillRect(0,bandH,w,2);
   } else if(img){
-    // 照片 cover 裁切到上半版
-    const tr=w/bandH;
-    const ir=img.width/img.height;
-    let sx=0,sy=0,sw=img.width,sh=img.height;
-    if(ir>tr){ sw=img.height*tr; sx=(img.width-sw)/2; }
-    else { sh=img.width/tr; sy=Math.max(0,(img.height-sh)*0.38); }
-    g.fillStyle='#20282b'; g.fillRect(0,0,w,bandH);
-    g.drawImage(img,sx,sy,sw,sh,0,0,w,bandH);
-    // 轻微压色，抹平网图的饱和度差异
-    g.fillStyle='rgba(250,248,243,.15)'; g.fillRect(0,0,w,bandH);
+    // 档案卡：全幅深底 + 安全框内完整照片。
+    // 走廊中线到侧墙仅约 3.1 m，手机竖屏 hFov 27.6° 只覆盖海报 65% 宽（≈333px），
+    // 照片若按 cover 铺满，实机上永远是"半张脸"。所以图宽收到 62% 版宽、整张 contain。
+    g.fillStyle='#1d2528'; g.fillRect(0,0,w,bandH);
+    g.strokeStyle='rgba(255,255,255,.05)'; g.lineWidth=1;
+    for(let x=0;x<w;x+=32){ g.beginPath(); g.moveTo(x,0); g.lineTo(x,bandH); g.stroke(); }
+    for(let y=0;y<bandH;y+=32){ g.beginPath(); g.moveTo(0,y); g.lineTo(w,y); g.stroke(); }
+    const maxW=w*0.58, maxH=282, topY=74;
+    const k=Math.min(maxW/img.width, maxH/img.height);
+    const dw=Math.round(img.width*k), dh=Math.round(img.height*k);
+    const dx=Math.round((w-dw)/2), dy=Math.round(topY+(maxH-dh)/2);
+    g.drawImage(img,dx,dy,dw,dh);
+    // 照片四周压一道细白边，像贴在档案卡上的相纸
+    g.strokeStyle='rgba(255,255,255,.24)'; g.lineWidth=2; g.strokeRect(dx-1,dy-1,dw+2,dh+2);
     // 顶部暗角托住年份字
     const vg=g.createLinearGradient(0,0,0,140);
-    vg.addColorStop(0,'rgba(20,28,30,.44)'); vg.addColorStop(1,'rgba(20,28,30,0)');
+    vg.addColorStop(0,'rgba(20,28,30,.56)'); vg.addColorStop(1,'rgba(20,28,30,0)');
     g.fillStyle=vg; g.fillRect(0,0,w,140);
     // 底部压深，托住梗名
-    const bg=g.createLinearGradient(0,bandH-214,0,bandH);
-    bg.addColorStop(0,'rgba(18,26,28,0)'); bg.addColorStop(.55,'rgba(18,26,28,.44)');
-    bg.addColorStop(1,'rgba(18,26,28,.76)');
-    g.fillStyle=bg; g.fillRect(0,bandH-214,w,214);
-    g.strokeStyle='rgba(255,255,255,.40)'; g.lineWidth=2; g.strokeRect(20,20,w-40,bandH-40);
+    const bg=g.createLinearGradient(0,bandH-172,0,bandH);
+    bg.addColorStop(0,'rgba(18,26,28,0)'); bg.addColorStop(.55,'rgba(18,26,28,.52)');
+    bg.addColorStop(1,'rgba(18,26,28,.88)');
+    g.fillStyle=bg; g.fillRect(0,bandH-172,w,172);
+    g.strokeStyle='rgba(255,255,255,.34)'; g.lineWidth=2; g.strokeRect(20,20,w-40,bandH-40);
+    // 图下的米白展签条：梗名/年份写在这里，不压照片
+    g.fillStyle='#fbfaf6'; g.fillRect(0,bandH,w,h-bandH);
+    g.fillStyle='rgba(150,140,120,.22)'; g.fillRect(0,bandH,w,2);
   } else {
     g.fillStyle='#fbfaf6'; g.fillRect(0,0,w,h);
     const lg=g.createLinearGradient(0,0,w,bandH);
@@ -524,18 +531,19 @@ function drawPoster(g,w,h,d,idx,img,missing){
   g.textAlign='right'; g.textBaseline='alphabetic'; g.fillText(d.year,w-44,64);
   g.textAlign='left'; g.fillStyle='rgba(255,255,255,.66)'; g.font='600 15px '+FONT;
   g.fillText('MEME  ARCHIVE  '+String(idx+1).padStart(2,'0'),44,62);
-  // 梗名
-  g.textAlign='left'; g.textBaseline='alphabetic'; g.fillStyle='#ffffff';
-  let s=72, lines=[];
-  for(;s>=30;s--){
+  // 梗名：写在图下的米白信息条里（博物馆展签式），不再压在照片主体上
+  g.textAlign='left'; g.textBaseline='alphabetic'; g.fillStyle='#123033';
+  let s=52, lines=[];
+  for(;s>=32;s--){
     g.font='700 '+s+'px '+FONT;
     lines=wrapLines(g,d.name,w-88);
     if(lines.length<=2 && g.measureText(d.name).width<w-88) break;
     if(lines.length<=2) break;
   }
   lines=lines.slice(0,2);
-  const baseY=bandH-62-(lines.length-1)*s*1.12;
-  lines.forEach((ln,i)=>g.fillText(ln,44,baseY+i*s*1.12));
+  const lineH=s*1.18;
+  const baseY=bandH+16+(118-(lines.length-1)*lineH)/2+s*0.36;
+  lines.forEach((ln,i)=>g.fillText(ln,44,baseY+i*lineH));
   // 下部信息
   g.fillStyle='#20464a'; g.font='600 22px '+FONT; g.textAlign='left';
   g.fillText(d.year+' 年度 · 主题展厅',44,h-42);
