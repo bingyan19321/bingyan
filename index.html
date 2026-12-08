@@ -143,25 +143,74 @@ const YEARS=[
 {y:2023,a:'#3f5a7d',list:['泰裤辣','多巴胺','特种兵旅游','显眼包','浪浪山','家人们谁懂啊','i人/e人','电子榨菜','AUV']}
 ];
 
+/* 展厅第四面：评论区回声（按 DATA 索引一一对应）
+   注：以下为按各梗语境撰写的「典型评论样本」，可作为展陈文案使用；
+   若要换成真实采集的评论，直接替换本数组即可，不影响其它逻辑。 */
+const ECHO=[
+['这广告到底在说什么','我循环了二十遍还是不懂','麦当劳叔叔：别问，跟着做'],
+['这句话一出来，评论区安静了三秒','十几年过去，这梗还是疼的','它不是笑话，是一句控诉'],
+['我本来是个正常人，直到我膝盖中了一箭','万能句式，套哪都合适','游戏圈留给中文互联网的遗产'],
+['医生：还有救。我：何弃疗','四个字说完周一早上的我','用医学口吻自嘲，太省事了'],
+['肥料掺了金坷垃，一袋能顶两袋撒','这音MAD 我听了八年','外国人说中文，就该这么有气势'],
+['当年看这节目没觉得什么，现在看全是恐怖片','「法王」叫得越轻松，事儿越重','调侃是真的，手段也是真的'],
+['失恋的人都在用这四个字','第一次听：什么鬼。第二次听：我也想哭','方言救了这段视频'],
+['我从未见过有如此厚颜无耻之人','骂人不带脏字的最高境界','这段是演员即兴加的，绝了'],
+['空耳一出，本人就被符号替代了','鬼畜区的全盛期就在这一年','一个梗养活半个剪辑区'],
+['干就完了，奥利给！','那段演讲我应该背下来了','一个感叹词撑住一整年'],
+['无情哈拉少！','雷霆嘎巴！','模仿俄罗斯人喝酒，模仿了三年'],
+['这波操作，YYDS','四个字母省了多少打字时间','后来什么都是yyds，就不值钱了'],
+['一张脸被推成符号，然后符号被拆了','这梗火得莫名，凉得也快','二创比对本人有意思'],
+['这转折生硬得刚刚好','卧底：鸡汤来咯。全场：完了','严肃剧被剪成了喜剧'],
+['这瓜保熟吗','给你机会你也不中用啊','莫名其妙就火了，也挺莫名其妙'],
+['官方越管，二创越疯','奶蛙才是真正的奶龙','我才是奶龙（认真）'],
+['这大肠……是不是没洗','评委的表情说明了一切','潜台词比明说狠十倍'],
+['干啥都要扣税','加菲猫三十年前就在骂这个了','荒诞规则感，莫名共情'],
+['闯关弟子注意！','老港片的质感自带喜感','配音二创门槛太低了'],
+['我要验牌','法国赌神的中文，笑点全在口音','三十年前的梗，现在才火'],
+['蠢蠢的智斗','解构完再重组，剩下的只有好笑','这届网友不装了'],
+['康神开播了！','电竞圈的拱火已经形成语言体系','语言、动作、图片，一整套'],
+['爷们！！！','升调之后全是笑点','吴京：我演的是悲剧']
+];
+
+
 /* ============================ 渲染器 / 场景 ============================ */
 const stage=document.querySelector('#stage');
 const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
 renderer.outputColorSpace=THREE.SRGBColorSpace;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure=0.90;
+renderer.toneMappingExposure=0.86;
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFShadowMap;
 stage.prepend(renderer.domElement);
 
 const scene=new THREE.Scene();
 scene.background=new THREE.Color('#e9eeef');
-scene.fog=new THREE.Fog('#e9eeef',18,86);
+scene.fog=new THREE.Fog('#e9eeef',24,140);
 
 const camera=new THREE.PerspectiveCamera(56,1,0.05,220);
+function setFov(v){ if(camera.fov!==v){ camera.fov=v; camera.updateProjectionMatrix(); } }
+/* 竖屏窄视野：走廊要 56 才看得见两侧凹室，方形房间反而该收窄，否则上下全是空地 */
 camera.rotation.order='YXZ';
-camera.position.set(0,1.65,9);
+camera.position.set(-0.58,1.65,2.4);
 
 scene.add(new THREE.HemisphereLight(0xffffff,0xa8b4b3,0.62));
 const key=new THREE.DirectionalLight(0xfff5e8,0.78); key.position.set(-5,8,6); scene.add(key);
+key.castShadow=true;
+key.shadow.mapSize.set(1024,1024);
+key.shadow.camera.near=0.5; key.shadow.camera.far=34;
+key.shadow.camera.left=-11; key.shadow.camera.right=11;
+key.shadow.camera.top=11; key.shadow.camera.bottom=-11;
+key.shadow.bias=-0.0009; key.shadow.normalBias=0.022;
+key.shadow.radius=2.4;
+scene.add(key.target);
+/* 主光跟随相机：走廊 62 m 太长，固定范围的阴影会糊掉，改成跟着人走 */
+const KEY_OFF=new THREE.Vector3(-4.5,9.5,5.0);
+function syncShadow(){
+  key.position.copy(camera.position).add(KEY_OFF);
+  key.target.position.set(camera.position.x,0,camera.position.z);
+  key.target.updateMatrixWorld();
+}
 const fill=new THREE.DirectionalLight(0xdbe8f5,0.30); fill.position.set(6,5,-8); scene.add(fill);
 
 /* 环境贴图（给磨砂地面与金属做出柔和反射，代替 Blender 的世界光） */
@@ -204,7 +253,7 @@ const MAT={
       g.fillStyle=lg; g.fillRect(0,0,8,256);
     }),roughness:.13,metalness:.18,envMapIntensity:1.0}),
   floorHall: std({color:0x9aa2ab,roughness:.14,metalness:.16,envMapIntensity:1.0}),
-  ceil: std({color:0xd9d4c7,roughness:.95,metalness:0,envMapIntensity:.3}),
+  ceil: std({color:0xc8c3b4,roughness:.95,metalness:0,envMapIntensity:.3}),
   glow: bas({color:0xe8f0f5}),
   strip: bas({color:0xffffff}),
   dark: std({color:0x2b3038,roughness:.7}),
@@ -228,6 +277,54 @@ const STREAK_TEX=canvasTex(256,16,(g,w,h)=>{
   lg.addColorStop(1,'rgba(255,255,255,0)');
   g.fillStyle=lg; g.fillRect(0,0,w,h);
 });
+/* 接触暗角：贴墙/内角处压暗。
+   用黑色 + alpha 渐变做标准混合 —— 乘法混合在透明材质上会被 blendFunc 吃掉，实测不生效。 */
+const AO_TEX=canvasTex(96,8,(g,w,h)=>{
+  g.clearRect(0,0,w,h);
+  const lg=g.createLinearGradient(0,0,w,0);
+  lg.addColorStop(0,'rgba(0,0,0,0.46)');
+  lg.addColorStop(.14,'rgba(0,0,0,0.22)');
+  lg.addColorStop(.40,'rgba(0,0,0,0.05)');
+  lg.addColorStop(1,'rgba(0,0,0,0)');
+  g.fillStyle=lg; g.fillRect(0,0,w,h);
+});
+const AO_BOTH=canvasTex(128,8,(g,w,h)=>{
+  g.clearRect(0,0,w,h);
+  const lg=g.createLinearGradient(0,0,w,0);
+  lg.addColorStop(0,'rgba(0,0,0,0.46)');
+  lg.addColorStop(.09,'rgba(0,0,0,0.22)');
+  lg.addColorStop(.24,'rgba(0,0,0,0.04)');
+  lg.addColorStop(.76,'rgba(0,0,0,0.04)');
+  lg.addColorStop(.91,'rgba(0,0,0,0.22)');
+  lg.addColorStop(1,'rgba(0,0,0,0.46)');
+  g.fillStyle=lg; g.fillRect(0,0,w,h);
+});
+const AO_FRAME=canvasTex(192,192,(g,w,h)=>{
+  g.clearRect(0,0,w,h);
+  const seg=Math.round(w*0.09);
+  let lg=g.createLinearGradient(0,0,seg,0);
+  lg.addColorStop(0,'rgba(0,0,0,0.46)'); lg.addColorStop(1,'rgba(0,0,0,0)');
+  g.fillStyle=lg; g.fillRect(0,0,seg,h);
+  lg=g.createLinearGradient(w,0,w-seg,0);
+  lg.addColorStop(0,'rgba(0,0,0,0.46)'); lg.addColorStop(1,'rgba(0,0,0,0)');
+  g.fillStyle=lg; g.fillRect(w-seg,0,seg,h);
+  lg=g.createLinearGradient(0,0,0,seg);
+  lg.addColorStop(0,'rgba(0,0,0,0.42)'); lg.addColorStop(1,'rgba(0,0,0,0)');
+  g.fillStyle=lg; g.fillRect(0,0,w,seg);
+  lg=g.createLinearGradient(0,h,0,h-seg);
+  lg.addColorStop(0,'rgba(0,0,0,0.42)'); lg.addColorStop(1,'rgba(0,0,0,0)');
+  g.fillStyle=lg; g.fillRect(0,h-seg,w,seg);
+});
+function aoTile(tex,wid,dep,x,z,alpha){
+  const m=new THREE.Mesh(new THREE.PlaneGeometry(wid,dep),
+    new THREE.MeshBasicMaterial({map:tex,transparent:true,opacity:alpha||1,
+      depthWrite:false,toneMapped:false}));
+  m.rotation.x=-Math.PI/2; m.position.set(x,0.026,z);
+  m.renderOrder=2; world.add(m); return m;
+}
+function floorAO(wid,dep,x,z,alpha){ return aoTile(AO_TEX,wid,dep,x,z,alpha); }
+function floorAOBoth(wid,dep,x,z,alpha){ return aoTile(AO_BOTH,wid,dep,x,z,alpha); }
+function floorAO4(wid,dep,x,z,alpha){ return aoTile(AO_FRAME,wid,dep,x,z,alpha); }
 function floorStreak(wid,dep,x,z,alpha,tint){
   const m=new THREE.Mesh(new THREE.PlaneGeometry(wid,dep),
     new THREE.MeshBasicMaterial({map:STREAK_TEX,transparent:true,opacity:alpha,
@@ -260,10 +357,13 @@ function disposeTree(o){
 function clearWorld(){ disposeTree(world); world.clear(); targets.length=0; }
 function box(w,h,d,x,y,z,mat){
   const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);
-  m.position.set(x,y,z); world.add(m); return m;
+  m.position.set(x,y,z);
+  m.castShadow=true; m.receiveShadow=true;
+  world.add(m); return m;
 }
 function plane(w,h,mat){
-  const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),mat); world.add(m); return m;
+  const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),mat);
+  m.receiveShadow=true; world.add(m); return m;
 }
 function texPlane(w,h,tex,x,y,z,ry,mat){
   const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),mat||new THREE.MeshBasicMaterial({map:tex,side:THREE.DoubleSide,toneMapped:true}));
@@ -375,6 +475,19 @@ function signTexture(title,sub,size,subSize){
     g.font='700 '+subSize+'px '+FONT; g.fillText(sub,w/2,h/2+subSize*.75);
   });
 }
+function dotsTexture(cur,total){
+  return canvasTex(1024,80,(g,w,h)=>{
+    g.clearRect(0,0,w,h);
+    const pad=64, gap=(w-pad-150)/((total-1)||1);
+    for(let i=0;i<total;i++){
+      const x=pad+i*gap, on=(i===cur);
+      g.beginPath(); g.arc(x,h/2,on?10:5,0,Math.PI*2);
+      g.fillStyle=on?'#20464a':'rgba(94,124,122,.36)'; g.fill();
+    }
+    g.textAlign='right'; g.textBaseline='middle'; g.font='600 34px '+FONT;
+    g.fillStyle='#4d6f6d'; g.fillText(String(cur+1).padStart(2,'0')+' / '+total,w-30,h/2+2);
+  });
+}
 function textTexture(text,size,color,w,h,weight){
   return canvasTex(w||512,h||128,(g)=>{
     g.clearRect(0,0,w||512,h||128);
@@ -394,14 +507,18 @@ const state={gallery:-1};
 
 function buildCorridor(){
   area='corridor'; state.gallery=-1; clearWorld();
-  scene.background.set('#e9eeef'); scene.fog=new THREE.Fog('#e9eeef',18,86);
-  camera.position.set(0,1.65,9); camera.rotation.set(0,0,0);
+  scene.background.set('#e9eeef'); scene.fog=new THREE.Fog('#e9eeef',24,140);
+  setFov(56);
+  camera.position.set(-0.58,1.65,2.4); camera.rotation.set(0,0,0);
+  syncShadow();
 
   // 地面 / 顶棚
   const fl=plane(5.4,62,MAT.floor); fl.rotation.x=-Math.PI/2; fl.position.set(0,0,(Z_START+Z_END)/2);
   for(let k=0;k<15;k++) box(5.4,0.004,0.024,0,0.004,Z_START-k*4.6,MAT.seam);
   floorStreak(2.9,62,0,-21,0.12,0xdfeef2);
   for(const s of [-1,1]) floorStreak(1.3,62,s*2.05,-21,0.07,0xdfeef2);
+  // 墙脚接触暗角：整条走廊两侧一起压暗
+  floorAOBoth(5.4,62,0,(Z_START+Z_END)/2,0.62);
   for(const s of [-1,1]){
     const c=plane(1.52,62,MAT.ceil); c.rotation.x=Math.PI/2; c.position.set(s*1.94,CEIL_H,(Z_START+Z_END)/2);
   }
@@ -451,6 +568,33 @@ function buildCorridor(){
       box(0.03,OPEN_TOP-SILL,0.055,side*(HALF_W-0.012),(SILL+OPEN_TOP)/2,bz-OPEN_HW,MAT.trim);
       box(0.03,0.055,OPEN_HW*2,side*(HALF_W-0.012),OPEN_TOP,bz,MAT.trim);
       box(0.03,0.04,OPEN_HW*2,side*(HALF_W-0.012),SILL,bz,MAT.trim);
+      if(!d){
+        // 第 24 间：数据只有 23 条，这一间做成「待更新」尾声，不用空房间糊弄
+        const ph=canvasTex(512,584,(g,w,h)=>{
+          g.fillStyle='#fbfaf6'; g.fillRect(0,0,w,h);
+          const lg2=g.createLinearGradient(0,0,0,372);
+          lg2.addColorStop(0,'#5d6f6b'); lg2.addColorStop(1,'#2b3438');
+          g.fillStyle=lg2; g.fillRect(0,0,w,372);
+          g.strokeStyle='rgba(255,255,255,.34)'; g.lineWidth=2; g.strokeRect(20,20,w-40,332);
+          g.fillStyle='rgba(255,255,255,.80)'; g.font='600 26px '+FONT; g.textAlign='right';
+          g.fillText('2024 —',w-44,64);
+          g.textAlign='left'; g.fillStyle='rgba(255,255,255,.60)'; g.font='600 15px '+FONT;
+          g.fillText('MEME  ARCHIVE  24',44,62);
+          g.fillStyle='#ffffff'; g.font='700 64px '+FONT;
+          g.fillText('仍在生长',44,214);
+          g.fillStyle='rgba(255,255,255,.72)'; g.font='500 27px '+FONT;
+          g.fillText('下一届热词，征集中',44,262);
+          g.fillStyle='#20464a'; g.font='600 22px '+FONT;
+          g.fillText('2024 年度 · 空缺席位',44,h-42);
+          g.fillStyle='#6d8a87'; g.font='600 20px '+FONT; g.textAlign='right';
+          g.fillText('通向大展厅  →',w-44,h-42);
+        });
+        const p24=texPlane(2.33,2.60,ph,ix-side*0.012,1.45,bz,side>0?-Math.PI/2:Math.PI/2);
+        p24.userData.stub=1; targets.push(p24);
+        const tp24=texPlane(0.52,0.18,textTexture('ROOM 24',22,'#4d6f6d',256,88),side*(HALF_W-0.02),2.93,bz,side>0?-Math.PI/2:Math.PI/2);
+        tp24.material.transparent=true;
+        floorAO(1.1,2.5,side*(HALF_W-1.05),bz,0.85);
+      }
       if(d){
         const p=texPlane(2.33,2.60,posterTexture(d,gIdx),ix-side*0.012,1.45,bz,side>0?-Math.PI/2:Math.PI/2);
         p.userData.gallery=gIdx; targets.push(p);
@@ -494,6 +638,8 @@ function buildCorridor(){
   box(0.04,3.05,0.05,-2.35,1.52,Z_END+0.02,MAT.trim);
   box(0.04,3.05,0.05,2.35,1.52,Z_END+0.02,MAT.trim);
   box(4.72,0.05,0.05,0,3.05,Z_END+0.02,MAT.trim);
+  const endGlow=plane(4.66,3.02,new THREE.MeshBasicMaterial({color:0xf4f8f7}));
+  endGlow.position.set(0,1.51,Z_END-0.09); world.add(endGlow);
   const hallSign=texPlane(3.8,0.62,textTexture('梗年鉴 · 时间轴大展厅',34,'#22484c',768,120),0,3.68,Z_END+0.04,0);
   hallSign.material.transparent=true;
   const arrow=texPlane(1.9,0.34,textTexture('2010 — 2023  按年份分区 →  继续向前',20,'#6b8785',640,112),0,3.22,Z_END+0.04,0);
@@ -508,10 +654,15 @@ function buildRoom(i){
   area='room'; state.gallery=i; clearWorld();
   scene.background.set('#eef2f1'); scene.fog=new THREE.Fog('#eef2f1',14,30);
   camera.position.set(0,1.62,1.75); camera.rotation.set(0,0,0);
+  syncShadow();
 
   const RW=4.2, RH=3.62, RZ=-6.2, ZF=2.9;
   const depth=ZF-RZ, cz=(ZF+RZ)/2;
+  setFov(50);
   const fl=plane(RW*2,depth,MAT.floorHall); fl.rotation.x=-Math.PI/2; fl.position.set(0,0,cz);
+  // 地面石材分缝：房间地面原来是一整块纯色，远看就是一摊灰
+  for(let k=-1;k<=3;k++) box(RW*2,0.004,0.018,0,0.004,cz+k*2.2,MAT.seam);
+  for(let k=-1;k<=1;k++) box(0.018,0.004,depth,k*2.1+1.05,0.004,cz,MAT.seam);
   const cl=plane(RW*2,depth,MAT.ceil); cl.rotation.x=Math.PI/2; cl.position.set(0,RH,cz);
   // 光槽
   const cove=plane(1.9,depth-0.2,MAT.strip); cove.rotation.x=Math.PI/2; cove.position.set(0,RH+0.10,cz);
@@ -534,6 +685,70 @@ function buildRoom(i){
   const frB=box(3.74,2.42,0.05,0,1.62,RZ+off,MAT.trim);
   const pb=texPlane(3.6,2.28,roomPanelTexture('② 传播与演变',d.spread,d.accent,1),0,1.62,RZ+off*2,0);
   pb.userData.panel=1; targets.push(pb);
+
+  // 第四面：入口门厅两侧 —— 左「评论区的回声」/ 右「互动玩法」
+  const echoList=ECHO[i]||[];
+  const echoPanel=texPlane(1.9,2.6,canvasTex(720,985,(g,w,h)=>{
+    g.fillStyle='#fbfdfc'; g.fillRect(0,0,w,h);
+    g.fillStyle=d.accent; g.globalAlpha=.10; g.fillRect(0,0,w,120); g.globalAlpha=1;
+    g.fillStyle=d.accent; g.fillRect(0,0,8,h);
+    g.fillStyle='#21484c'; g.font='700 44px '+FONT; g.textAlign='left'; g.textBaseline='alphabetic';
+    g.fillText('④ 评论区的回声',44,76);
+    g.fillStyle='#8aa19d'; g.font='600 19px '+FONT;
+    g.fillText('ECHOES  /  样本',44,110);
+    g.textBaseline='top';
+    echoList.forEach((t,k)=>{
+      const yy=200+k*236;
+      g.fillStyle=d.accent; g.globalAlpha=.85; g.font='700 46px '+FONT;
+      g.fillText('\u201C',44,yy-10); g.globalAlpha=1;
+      g.textBaseline='top';
+      drawParagraph(g,t,90,yy,w-150,3,32,1.62,'#3d5f61');
+      g.strokeStyle='#e6efeb'; g.lineWidth=2;
+      g.beginPath(); g.moveTo(48,yy+176); g.lineTo(w-48,yy+176); g.stroke();
+    });
+    g.fillStyle='#8aa19d'; g.font='600 19px '+FONT;
+    g.fillText('点击展开全部 · 网络热梗传播密码',48,h-40);
+  }),-RW+off*2,1.55,1.9,Math.PI/2);
+  echoPanel.userData.panel=3; targets.push(echoPanel);
+  box(1.94,2.64,0.05,-RW+off,1.55,1.9,MAT.trim).rotation.y=Math.PI/2;
+
+  const playPanel=texPlane(1.9,2.6,canvasTex(720,985,(g,w,h)=>{
+    g.fillStyle='#fbfdfc'; g.fillRect(0,0,w,h);
+    g.fillStyle='#2d6967'; g.globalAlpha=.10; g.fillRect(0,0,w,120); g.globalAlpha=1;
+    g.fillStyle='#2d6967'; g.fillRect(0,0,8,h);
+    g.fillStyle='#21484c'; g.font='700 44px '+FONT; g.textAlign='left'; g.textBaseline='alphabetic';
+    g.fillText('互动玩法',44,76);
+    g.fillStyle='#8aa19d'; g.font='600 19px '+FONT;
+    g.fillText('HOW  TO  PLAY',44,110);
+    g.textBaseline='top';
+    const steps=[
+      ['一','先读三条评论，它们是这个梗留在评论区里的回声。'],
+      ['二','回到走廊，把这一间的编号往前推一格——每间都是一个独立档案。'],
+      ['三','走到走廊尽头，看它在时间轴上落在哪一年、和谁同年。']
+    ];
+    let yy=180;
+    steps.forEach((it,k)=>{
+      const yy2=200+k*228;
+      g.fillStyle='#2d6967'; g.beginPath(); g.arc(72,yy2+26,27,0,Math.PI*2); g.fill();
+      g.fillStyle='#ffffff'; g.font='700 30px '+FONT;
+      g.textAlign='center'; g.textBaseline='middle'; g.fillText(it[0],72,yy2+27);
+      g.textAlign='left'; g.textBaseline='top';
+      drawParagraph(g,it[1],118,yy2,w-170,3,27,1.6,'#3d5f61');
+      g.strokeStyle='#e6efeb'; g.lineWidth=2;
+      g.beginPath(); g.moveTo(48,yy2+176); g.lineTo(w-48,yy2+176); g.stroke();
+    });
+    g.fillStyle='#8aa19d'; g.font='600 19px '+FONT;
+    g.fillText('单指转向 · 双指前进 · 底部按键切换展厅',48,h-40);
+  }),RW-off*2,1.55,1.9,-Math.PI/2);
+  playPanel.userData.panel=4; targets.push(playPanel);
+  box(1.94,2.64,0.05,RW-off,1.55,1.9,MAT.trim).rotation.y=-Math.PI/2;
+
+  // 后墙顶部：23 间的位置指示
+  const dots=texPlane(3.8,0.3,dotsTexture(i,DATA.length),0,3.16,RZ+off*2,0);
+  dots.material.transparent=true;
+
+  // 地面四边接触暗角
+  floorAO4(RW*2,depth,0,cz,0.26);
 
   // 标题牌
   const head=texPlane(2.5,0.63,canvasTex(560,141,(g,w,h)=>{
@@ -570,7 +785,9 @@ const ZONE_Z=[]; for(let j=0;j<7;j++) ZONE_Z.push(-57.5-j*6.4);
 function buildHall(){
   area='hall'; state.gallery=-1; clearWorld();
   scene.background.set('#eaeff0'); scene.fog=new THREE.Fog('#eaeff0',26,110);
+  setFov(52);
   camera.position.set(0,1.7,-53.4); camera.rotation.set(0,0,0);
+  syncShadow();
 
   const len=Math.abs(H_Z1-H_Z0), cz=(H_Z0+H_Z1)/2;
   const fl=plane(H_HW*2,len,MAT.floorHall); fl.rotation.x=-Math.PI/2; fl.position.set(0,0,cz);
@@ -587,6 +804,7 @@ function buildHall(){
   for(let k=0;k<13;k++) box(3.86,0.04,0.09,0,H_H+0.14,-55-k*3.2,MAT.strip);
   // 地面中央反光带
   floorStreak(3.8,len,0,cz,0.11,0xdfeef2);
+  floorAOBoth(H_HW*2,len,0,cz,0.62);
   box(0.07,0.005,len-2,0,0.005,cz,bas({color:0xdbe2e2}));
 
   // 近端墙（含门洞）
@@ -615,7 +833,7 @@ function buildHall(){
     t.material.transparent=false;
   };
   mkIntro(-3.0,'#2d6967','题 记',intro);
-  mkIntro(3.0,'#8a6a42','分区说明','东西两侧各七个年份展区，每区挂一块展签：上面是年份与当年流传开的热词名字。走近可读，点一下展签可在下方查看该年完整条目。');
+  mkIntro(3.0,'#8a6a42','分区说明','行进方向左手墙 2010—2016，右手墙 2017—2023，各七个年份展区，每区挂一块展签：上面是年份与当年流传开的热词名字。走近可读，点一下展签可在下方查看该年完整条目。');
 
   // 十四个年份展区
   YEARS.forEach((Y,j)=>{
@@ -641,12 +859,38 @@ function buildHall(){
 }
 
 /* ============================ UI ============================ */
+function updateLoc(){
+  if(area!=='corridor') return;
+  const z=camera.position.z;
+  const bay=Math.min(NBAY,Math.max(1,Math.floor((BAY0-z)/BAY_STEP)+1));
+  const rest=Math.max(0,Math.round(z-Z_END));
+  document.querySelector('#location').textContent='第一人称视角 · 第 '+bay+' / '+NBAY+' 跨 · 距尽头 '+rest+' m';
+}
 function setUI(a,d){
   const $m=document.querySelector('#mode'),$l=document.querySelector('#location'),
         $h=document.querySelector('#hint'),$z=document.querySelector('#zoneTag');
-  if(a==='corridor'){ $m.textContent='沉浸式数字博物馆 · 主展廊'; $l.textContent='第一人称视角 · 主走廊'; $h.textContent='单指滑动转头 · 双指张开前进 · 点击展牌进入展厅'; $z.textContent='3D SPACE'; }
-  if(a==='room'){ $m.textContent=d.name+' · 主题展厅'; $l.textContent='第一人称视角 · '+d.name+' 展厅'; $h.textContent='转动视角浏览三面墙 · 点击展板查看全文'; $z.textContent=d.year; }
-  if(a==='hall'){ $m.textContent='梗年鉴 · 时间轴大展厅'; $l.textContent='第一人称视角 · 2010—2023'; $h.textContent='左右环顾年份展墙 · 点击年份查看该年热词'; $z.textContent='YEAR ZONE'; }
+  const $f=document.querySelector('#forward'), $b=document.querySelector('#backward');
+  if(a==='corridor'){
+    $m.textContent='沉浸式数字博物馆 · 主展廊';
+    $h.textContent='单指滑动转头 · 双指张开前进 · 点击展牌进入展厅';
+    $z.textContent='3D SPACE';
+    $f.textContent='↑ 前进'; $b.textContent='↓ 后退';
+    updateLoc();
+  }
+  if(a==='room'){
+    $m.textContent=d.name+' · 主题展厅';
+    $l.textContent='第一人称视角 · '+d.name+' 展厅';
+    $h.textContent='转身看两侧：左边评论区、右边玩法 · 底部可切换展厅';
+    $z.textContent=d.year;
+    $f.textContent='下一厅 ›'; $b.textContent='‹ 上一厅';
+  }
+  if(a==='hall'){
+    $m.textContent='梗年鉴 · 时间轴大展厅';
+    $l.textContent='第一人称视角 · 2010—2023';
+    $h.textContent='左右环顾年份展墙 · 点击年份查看该年热词';
+    $z.textContent='YEAR ZONE';
+    $f.textContent='↑ 前进'; $b.textContent='↓ 后退';
+  }
 }
 
 /* ============================ 交互 ============================ */
@@ -655,14 +899,14 @@ let yaw=0,pitch=0,down=null,pinch=0;
 function applyRot(){ camera.rotation.y=yaw; camera.rotation.x=pitch; }
 function clamp(){
   const p=camera.position;
-  if(area==='corridor'){ p.x=THREE.MathUtils.clamp(p.x,-2.1,2.1); p.z=THREE.MathUtils.clamp(p.z,-51.6,9.4); }
+  if(area==='corridor'){ p.x=THREE.MathUtils.clamp(p.x,-2.1,2.1); p.z=THREE.MathUtils.clamp(p.z,-51.6,2.8); }
   else if(area==='hall'){ p.x=THREE.MathUtils.clamp(p.x,-3.9,3.9); p.z=THREE.MathUtils.clamp(p.z,-98.4,-52.3); }
   else { p.x=THREE.MathUtils.clamp(p.x,-3.3,3.3); p.z=THREE.MathUtils.clamp(p.z,-5.0,2.5); }
 }
 function move(v){
   const f=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
   camera.position.addScaledVector(f,v);
-  clamp();
+  clamp(); updateLoc();
   // 区域切换：走廊尽头 <-> 大展厅
   if(area==='corridor' && camera.position.z<=-51.6 && Math.abs(camera.position.x)<2.0){
     buildHall();
@@ -683,9 +927,22 @@ function pick(e){
     const Y=YEARS[o.userData.year];
     showInfo(Y.y+' 年 · 年度热词',Y.list.join(' · ')); return;
   }
+  if(o.userData.stub && area==='corridor'){
+    showInfo('第 24 间 · 仍在生长','这一间还没有展品。\n\n《梗年鉴》的收录停在 2026，热词却在继续长。留一个空位，是为了让下一个梗有地方挂。\n\n继续向前，是大展厅的时间轴。');
+    return;
+  }
   if(o.userData.panel!==undefined && area==='room'){
     const d=DATA[state.gallery];
     if(o.userData.panel<0){ showInfo(d.name+'（'+d.year+'）', d.origin+'\n\n'+d.spread+'\n\n'+d.why); return; }
+    if(o.userData.panel===3){
+      const e=ECHO[state.gallery]||[];
+      showInfo('④ 评论区的回声', e.map((x,k)=>'（'+(k+1)+'）'+x).join('\n')+'\n\n玩法：把这句念出来，看对面能不能接上下一句。');
+      return;
+    }
+    if(o.userData.panel===4){
+      showInfo('互动玩法','① 单指滑动转头，双指张开前进\n② 点墙上的海报进入该梗的独立展厅\n③ 展厅里左右两侧是评论区与玩法，三面正墙讲来龙去脉\n④ 底部可切换上一厅 / 下一厅，不用退回走廊\n⑤ 走到走廊尽头，进时间轴大展厅看它落在哪一年');
+      return;
+    }
     const labels=['① 出现与起源','② 传播与演变','③ 爆火的原因'];
     const bodies=[d.origin,d.spread,d.why];
     showInfo(labels[o.userData.panel],bodies[o.userData.panel]);
@@ -727,9 +984,31 @@ canvas.addEventListener('touchmove',e=>{
 canvas.addEventListener('touchend',()=>pinch=0);
 canvas.addEventListener('wheel',e=>{ e.preventDefault(); move(-Math.sign(e.deltaY)*0.8); },{passive:false});
 
-document.querySelector('#back').onclick=()=>{ document.querySelector('#info').style.display='none'; if(area==='room') buildCorridor(); else if(area==='hall'){ buildCorridor(); camera.position.set(0,1.65,-49.6); } else { buildCorridor(); } };
-document.querySelector('#forward').onclick=()=>move(area==='hall'?1.8:1.2);
-document.querySelector('#backward').onclick=()=>move(area==='hall'?-1.8:-1.2);
+function backToCorridor(){
+  const gi=state.gallery;
+  buildCorridor();
+  if(gi>=0){
+    const bay=Math.min(NBAY-1,Math.floor(gi/2));
+    const side=(gi%2===0)?-1:1;
+    camera.position.set(side*0.95,1.65,BAYS[bay]);
+    clamp(); syncShadow(); updateLoc();
+  } else {
+    camera.position.set(-0.58,1.65,2.4); clamp(); syncShadow();
+  }
+}
+document.querySelector('#back').onclick=()=>{
+  document.querySelector('#info').style.display='none';
+  if(area==='hall'){ buildCorridor(); camera.position.set(0,1.65,-49.6); clamp(); syncShadow(); }
+  else backToCorridor();
+};
+document.querySelector('#forward').onclick=()=>{
+  if(area==='room'){ const n=state.gallery+1; if(n<DATA.length) buildRoom(n); else backToCorridor(); return; }
+  move(area==='hall'?1.8:1.2);
+};
+document.querySelector('#backward').onclick=()=>{
+  if(area==='room'){ const n=state.gallery-1; if(n>=0) buildRoom(n); return; }
+  move(area==='hall'?-1.8:-1.2);
+};
 document.querySelector('#reset').onclick=()=>{ yaw=0; pitch=0; applyRot(); };
 document.querySelector('#closeInfo').onclick=()=>document.querySelector('#info').style.display='none';
 
@@ -753,10 +1032,14 @@ if(QS.get('area')==='hall'){
   if(QS.has('x')) camera.position.x=parseFloat(QS.get('x'));
 }
 if(QS.has('g')) buildRoom(parseInt(QS.get('g'),10)||0);
+if(QS.has('z')&&QS.get('area')!=='hall') camera.position.z=parseFloat(QS.get('z'));
+if(QS.has('x')&&QS.get('area')!=='hall') camera.position.x=parseFloat(QS.get('x'));
+if(QS.has('z')||QS.has('x')){ clamp(); syncShadow(); updateLoc(); }
 if(QS.has('yaw')){ yaw=parseFloat(QS.get('yaw')); applyRot(); }
 
 (function loop(){
   requestAnimationFrame(loop);
+  syncShadow();
   renderer.render(scene,camera);
 })();
 </script></body></html>
