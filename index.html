@@ -316,6 +316,7 @@ const MAT={
   plinth: std({color:0xded9cb,roughness:.62,metalness:.02,envMapIntensity:.5}),  // 台座石材
   plate: std({color:0xa89563,roughness:.38,metalness:.72,envMapIntensity:.85}),  // 黄铜铭牌
   brass: std({color:0xc3ac74,roughness:.28,metalness:.60,envMapIntensity:1.05}),  // 地面嵌条：贴地又压着墙脚暗角，要亮一档才看得见
+  pull: std({color:0x4a4238,roughness:.30,metalness:.78,envMapIntensity:1.10}),    // 门把手：深青铜，衬得住门后的亮白
   card: std({color:0xf4f0e4,roughness:.92,metalness:0,envMapIntensity:.3}),       // 画框卡纸衬边
   frame: std({color:0x363c42,roughness:.52,metalness:.18,envMapIntensity:.6}),    // 画框外框   // 吊顶大面：不发光，只做被照亮的凹槽底
   dark: std({color:0x2b3038,roughness:.7}),
@@ -507,117 +508,91 @@ const DOORLEAF={L:null,R:null};
 const DOOR_OPEN=1.52;              // 全开角 ≈87°：门扇退到侧边，不再横在视线里
 const PORTAL={spill:null,lamp:null};
 let portalUntil=0;                 // 跨区保护窗口，防止在门槛处来回弹跳
-/* 门面：竖向拉丝金属 + 磨砂玻璃 + 长把手。isLeft 决定把手与玻璃窗落在哪一侧 */
-function doorFaceTexture(isLeft){
-  return canvasTex(360,470,(g,w,h)=>{
-    const lg=g.createLinearGradient(0,0,w,0);
-    lg.addColorStop(0,'#b4b1a8'); lg.addColorStop(.14,'#d9d6cd');
-    lg.addColorStop(.62,'#cdcac1'); lg.addColorStop(1,'#a5a29a');
-    g.fillStyle=lg; g.fillRect(0,0,w,h);
-    for(let x=0;x<w;x+=3){
-      g.fillStyle='rgba(255,255,255,'+(0.03+Math.random()*0.055).toFixed(3)+')';
-      g.fillRect(x,0,1,h);
-    }
-    g.strokeStyle='rgba(158,156,148,.5)'; g.lineWidth=3; g.strokeRect(13,13,w-26,h-26);
-    g.strokeStyle='rgba(255,255,255,.55)'; g.lineWidth=1.5; g.strokeRect(17,17,w-34,h-34);
-    // 磨砂玻璃窗（靠门轴一侧的竖长条）
-    const gw=w*0.42, gh=h*0.5, gy=h*0.15;
-    const gx=isLeft?28:w-28-gw;
-    const gg=g.createLinearGradient(gx,gy,gx+gw,gy+gh);
-    gg.addColorStop(0,'rgba(238,249,252,.95)');
-    gg.addColorStop(.45,'rgba(203,229,238,.90)');
-    gg.addColorStop(1,'rgba(226,244,249,.95)');
-    g.fillStyle=gg; g.fillRect(gx,gy,gw,gh);
-    g.strokeStyle='rgba(118,138,140,.55)'; g.lineWidth=4; g.strokeRect(gx,gy,gw,gh);
-    for(let i=1;i<3;i++){
-      g.fillStyle='rgba(148,156,154,.42)';
-      g.fillRect(gx,gy+gh*i/3-2,gw,4);
-    }
-    // 把手：竖长条，靠近中缝一侧
-    const hx=isLeft?w-46:46;
-    g.fillStyle='rgba(70,86,84,.22)'; g.fillRect(hx-7,h*0.33,15,h*0.32);
-    g.fillStyle='#565c62'; g.fillRect(hx-6,h*0.34,12,h*0.30);
-    g.fillStyle='#9aa1a8'; g.fillRect(hx-3,h*0.34,5,h*0.30);
-    g.fillStyle='#43494f';
-    g.beginPath(); g.arc(hx,h*0.34,7,0,Math.PI*2); g.fill();
-    g.beginPath(); g.arc(hx,h*0.64,7,0,Math.PI*2); g.fill();
-    // 门上铭牌
+/* 玻璃：门扇与固定侧窗共用。比展柜玻璃更清透一档 —— 门后就是展厅，得看得见。
+   粗糙度压到 0.03、环境强度拉到 3，是为了蹭到那 4% 的菲涅尔反射：
+   擦着看时玻璃会浮起一道亮边，门扇才不会变成"只有一圈深色框"的空铁架。 */
+const DOOR_GLASS=std({color:0xe4eef2,transparent:true,opacity:.13,roughness:.03,metalness:0,envMapIntensity:3.0});
+
+/* 磨砂安全带原本想压在门扇 1.1 m 处，实测在"门后一片亮白"的背景里会变成一张贴上去的白纸，
+   所以撤掉 —— 玻璃门只留边框、合缝条和把手，干净一点反而更像真的。
+   门上"能推开"这件事交给门廊左侧固定侧窗的丝印去说。 */
+
+/* 玻璃丝印：深色字。门后是亮着的展厅，浅字会糊成一片，深字才读得出来。 */
+function glassPrintTexture(big,small){
+  return canvasTex(880,420,(g,w,h)=>{
+    g.clearRect(0,0,w,h);
     g.textAlign='center'; g.textBaseline='middle';
-    g.fillStyle='#31474a'; g.font='600 22px '+FONT;
-    g.fillText(isLeft?'点  击  开  门':'梗年鉴 · 时间轴',w/2,h*0.845);
-    g.fillStyle='rgba(52,72,74,.72)'; g.font='600 15px '+FONT;
-    g.fillText(isLeft?'TAP  TO  OPEN':'MEME  YEARBOOK',w/2,h*0.905);
+    g.fillStyle='rgba(34,53,57,.88)'; g.font='700 84px '+FONT;
+    g.fillText(big,w/2,h*0.42);
+    g.fillStyle='rgba(34,53,57,.58)'; g.font='600 28px '+FONT;
+    g.fillText(small,w/2,h*0.62);
+    g.fillStyle='rgba(34,53,57,.28)'; g.fillRect(w*0.36,h*0.725,w*0.28,3);
   });
 }
 
-/* 门扇背面：同一块拉丝面板，但没有铭牌（铭牌只在朝走廊的一面） */
-function doorBackTexture(isLeft){
-  const flip=!isLeft;   // 背面 UV 是镜像的，位置参数跟着翻，拿到的物理位置才和正面一致
-  return canvasTex(360,470,(g,w,h)=>{
-    const lg=g.createLinearGradient(0,0,w,0);
-    lg.addColorStop(0,'#a9a69e'); lg.addColorStop(.14,'#d2cfc6');
-    lg.addColorStop(.62,'#c6c3ba'); lg.addColorStop(1,'#9d9a92');
-    g.fillStyle=lg; g.fillRect(0,0,w,h);
-    for(let x=0;x<w;x+=3){
-      g.fillStyle='rgba(255,255,255,'+(0.03+Math.random()*0.05).toFixed(3)+')';
-      g.fillRect(x,0,1,h);
-    }
-    g.strokeStyle='rgba(152,150,142,.5)'; g.lineWidth=3; g.strokeRect(13,13,w-26,h-26);
-    const gw=w*0.42, gh=h*0.5, gy=h*0.15;
-    const gx=flip?28:w-28-gw;
-    const gg=g.createLinearGradient(gx,gy,gx+gw,gy+gh);
-    gg.addColorStop(0,'rgba(232,244,248,.92)');
-    gg.addColorStop(.45,'rgba(198,224,233,.88)');
-    gg.addColorStop(1,'rgba(220,240,246,.92)');
-    g.fillStyle=gg; g.fillRect(gx,gy,gw,gh);
-    g.strokeStyle='rgba(112,132,134,.5)'; g.lineWidth=4; g.strokeRect(gx,gy,gw,gh);
-    const hx=flip?w-46:46;
-    g.fillStyle='rgba(70,86,84,.20)'; g.fillRect(hx-7,h*0.33,15,h*0.32);
-    g.fillStyle='#565c62'; g.fillRect(hx-6,h*0.34,12,h*0.30);
-    g.fillStyle='#9aa1a8'; g.fillRect(hx-3,h*0.34,5,h*0.30);
-  });
-}
-/* 门上的"点击开门"小标牌（玻璃门，贴一块深色牌才看得出来是能推的门） */
-const DOOR_TAG_TEX=canvasTex(360,92,(g,w,h)=>{
-  g.fillStyle='rgba(30,64,68,.92)'; g.fillRect(0,0,w,h);
-  g.textAlign='center'; g.textBaseline='middle';
-  g.fillStyle='#f2efe4'; g.font='600 32px '+FONT;
-  g.fillText('点 击 开 门',w/2,h/2-9);
-  g.fillStyle='rgba(242,239,228,.66)'; g.font='600 18px '+FONT;
-  g.fillText('TAP  TO  OPEN',w/2,h/2+24);
-});
-/* 一扇门：金属框 + 玻璃 + 1 m 高裙板。
-   为什么不用整片实心板：走廊 5.4 m 宽，站在 4 m 外时门扇必然占住左侧 1/3 画面，
-   若还是实心木门，门一开就等于"视线被一堵板挡住"，与"两个空间连通"直接冲突。
-   换成玻璃后，开着的门扇只留下 7 cm 的框，视线穿得过去。 */
-function makeLeaf(isLeft,w){
+/* 一扇门：整扇都用几何体做 —— 两竖根边梃、上下冒头、中间一块真玻璃、
+   带支耳的竖拉手、上下枢轴。旧版是"一整块 2.64 m 宽的白框 + 贴图画的玻璃与把手"，
+   侧光一照就露怯：门是平的，把手也是平的。这里框厚 68 mm，玻璃嵌在框里 10 mm。 */
+function makeLeaf(isLeft,w,h){
   const g=new THREE.Group();
-  const frameMat=MAT.trim, steelMat=MAT.steel;
-  const mk=(bw,bh,bd,x,y,z,mat)=>{
+  const FR=MAT.frame, D=0.068;
+  const ST=0.052, BR=0.24, TR=0.115;      // 边梃 52 mm：再宽两扇门的中缝就并成一根柱子了
+  const B=0.020;                          // 门底离地缝：玻璃门不落地，也要让过 16 mm 高的门槛石
+  const add=(bw,bh,bd,x,y,z,mat)=>{
     const m=new THREE.Mesh(new THREE.BoxGeometry(bw,bh,bd),mat);
     m.position.set(x,y,z); m.castShadow=true; m.receiveShadow=true;
     m.userData.door=1; g.add(m); return m;
   };
-  // 外框
-  mk(w,0.10,0.09,0,2.95,0,frameMat);
-  mk(w,0.13,0.09,0,0.065,0,frameMat);
-  mk(0.09,3.00,0.09,-w/2+0.045,1.50,0,frameMat);
-  mk(0.09,3.00,0.09, w/2-0.045,1.50,0,frameMat);
-  mk(w-0.18,0.065,0.08,0,1.02,0,frameMat);          // 中横档
-  // 下裙板：耐磨、挡脚
-  mk(w-0.18,0.86,0.05,0,0.56,0,std({color:0xc2bfb4,roughness:.54,metalness:.30,envMapIntensity:.6}));
-  // 玻璃：1.05 → 2.90
-  const glass=new THREE.Mesh(new THREE.BoxGeometry(w-0.18,1.83,0.03),
-    std({color:0xdbe6ec,transparent:true,opacity:.13,roughness:.05,metalness:0,envMapIntensity:1.4}));
-  glass.position.set(0,1.60+0.37,0); glass.userData.door=1; g.add(glass);
-  // 竖向拉手（靠中缝一侧）
-  mk(0.045,0.92,0.045,(isLeft? w/2-0.15 : -w/2+0.15),1.56,0.10,steelMat);
-  // 可点击提示牌：做成不透明，否则在玻璃后面会被深度排序吃掉
-  const tag=new THREE.Mesh(new THREE.PlaneGeometry(0.86,0.22),
-    new THREE.MeshBasicMaterial({map:DOOR_TAG_TEX}));
-  tag.position.set(0,1.74,0.06); tag.renderOrder=3; tag.userData.door=1; g.add(tag);
+  add(ST,h,D,-w/2+ST/2,B+h/2,0,FR);
+  add(ST,h,D, w/2-ST/2,B+h/2,0,FR);
+  add(w-ST*2,BR,D,0,B+BR/2,0,FR);         // 下冒头 24 cm：够高，但不是一整块裙子板
+  add(w-ST*2,TR,D,0,B+h-TR/2,0,FR);
+  const gW=w-ST*2, gH=h-BR-TR;
+  const gl=new THREE.Mesh(new THREE.BoxGeometry(gW,gH,0.014),DOOR_GLASS);
+  gl.position.set(0,B+BR+gH/2,0); gl.userData.door=1; g.add(gl);
+  /* 竖拉手：靠中缝一侧，两根支耳把 1.06 m 的圆杆撑出框外 8 cm。
+     杆件用深青铜而不是亮不锈钢 —— 门后是一片亮白的展厅，浅色杆子会直接融进去。 */
+  const hx=isLeft? w/2-0.152 : -w/2+0.152;
+  add(0.024,0.024,0.082,hx,1.46-0.45,D/2+0.040,MAT.pull);
+  add(0.024,0.024,0.082,hx,1.46+0.45,D/2+0.040,MAT.pull);
+  const bar=new THREE.Mesh(new THREE.CylinderGeometry(0.021,0.021,1.06,14),MAT.pull);
+  bar.position.set(hx,1.46,D/2+0.083); bar.castShadow=true; bar.userData.door=1; g.add(bar);
+  /* 中缝上的不锈钢合缝条：两扇门的边梃都是深色，并在一起就是一根黑柱子，
+     看不出是两扇门；沿中缝压一道 3 cm 亮钢，中间那条亮的缝就是"门缝"。 */
+  if(!isLeft) add(0.030,h,D+0.004,-w/2+0.015,B+h/2,0,MAT.steel);
+  /* 上枢轴 + 地弹簧盖板：门轴这一侧要有个"能转"的依据 */
+  const piv=new THREE.Mesh(new THREE.CylinderGeometry(0.050,0.050,0.014,16),MAT.dark);
+  piv.position.set(isLeft?-w/2+0.012:w/2-0.012,0.007,0); piv.userData.door=1; g.add(piv);
+  add(0.090,0.028,D,isLeft?-w/2+0.015:w/2-0.015,B+h-0.012,0,MAT.dark);
   g.userData.door=1;
   return g;
+}
+
+/* 门廊的固定部分：门头横梁 + 四根竖梃（洞口边梃 + 门轴梃）
+   + 两块固定侧窗 + 玻璃丝印。走廊侧与展厅侧共用同一份几何，
+   丝印面朝 +z（走廊方向），从展厅回看时背面自动剔除。 */
+function portalFront(z){
+  const HW=HALF_W, DL=1.20, STILE=0.090, EDGE=0.180, HEAD_Y=2.86;
+  box(HW*2-0.02, CEIL_H-HEAD_Y, 0.15, 0, (HEAD_Y+CEIL_H)/2, z, MAT.frame);   // 门头横梁
+  for(const s of [-1,1]){
+    box(EDGE,  CEIL_H-0.02, 0.15, s*(HW-EDGE/2-0.02), (CEIL_H-0.02)/2, z, MAT.frame);
+    box(STILE, HEAD_Y,      0.13, s*DL,               HEAD_Y/2,         z, MAT.frame);
+  }
+  for(const s of [-1,1]){                       // 固定侧窗：1.245 → 2.50
+    const xa=DL+STILE/2, xb=HW-EDGE-0.02;
+    const cw=xb-xa, cx=s*(xa+xb)/2;
+    const gl=new THREE.Mesh(new THREE.BoxGeometry(cw, HEAD_Y-0.18, 0.014), DOOR_GLASS);
+    gl.position.set(cx,(HEAD_Y-0.18)/2+0.15,z); world.add(gl);
+    box(cw+0.04, 0.15, 0.11, cx, 0.075,        z, MAT.frame);   // 窗下压条
+    box(cw+0.04, 0.05, 0.11, cx, HEAD_Y-0.025, z, MAT.frame);   // 窗上压条
+  }
+  const CX=(DL+STILE/2 + HW-EDGE-0.02)/2;
+  [[glassPrintTexture('点  击  开  门','TAP  TO  OPEN'),-CX],
+   [glassPrintTexture('梗 年 鉴 · 时 间 轴','MEME  YEARBOOK  2010 — 2023'),CX]].forEach(([tex,x])=>{
+    const m=new THREE.Mesh(new THREE.PlaneGeometry(1.04,0.496),
+      new THREE.MeshBasicMaterial({map:tex,transparent:true}));
+    m.position.set(x,1.56,z+0.012); world.add(m);
+  });
 }
 
 /* ============================ 海报 / 展板 / 年份墙 贴图 ============================ */
@@ -636,6 +611,23 @@ function loadMeme(id,cb){
   im.onload=()=>{ MEME_IMG[id]=im; done(im); };
   im.onerror=()=>{ MEME_BAD[id]=1; done(null); };
   im.src='assets/memes/'+id+'.jpg';
+}
+
+/* 展厅影像位：assets/memes/art/<id>-<k>.jpg（k 从 1 起，每个展厅 3 张）
+   —— 与 loadMeme 同一套缓存/回退：影像缺失就退回该梗主图，主图也缺才落"影像待补"。 */
+const ART_IMG={}, ART_BAD={}, ART_WAIT={}, ART_LOADING={};
+function loadArt(id,k,cb){
+  const key=id+'-'+k;
+  if(ART_IMG[key]){ cb(ART_IMG[key]); return; }
+  if(ART_BAD[key]){ cb(null); return; }
+  (ART_WAIT[key]=ART_WAIT[key]||[]).push(cb);
+  if(ART_LOADING[key]) return;
+  ART_LOADING[key]=1;
+  const im=new Image();
+  const done=v=>{ ART_LOADING[key]=0; (ART_WAIT[key]||[]).forEach(f=>f(v)); ART_WAIT[key]=[]; };
+  im.onload=()=>{ ART_IMG[key]=im; done(im); };
+  im.onerror=()=>{ ART_BAD[key]=1; done(null); };
+  im.src='assets/memes/art/'+key+'.jpg';
 }
 /* 查不到影像资料的梗：做成统一的"档案待补"卡，而不是留一块彩色色块 */
 function drawPoster(g,w,h,d,idx,img,missing){
@@ -1200,12 +1192,15 @@ function buildCorridor(){
   {
     const railA=[], railB=[];
     for(let k=0;k<4;k++){
-      const a=railItem(DATA.length-8+k), b=railItem(DATA.length-4+k);
+      /* 走廊尽头的四联：一间一幅，取该厅的专属影像首图（缺失自动退回主图） */
+      const mk=j=>{ const d=DATA[j]; return d?{id:d.id,num:String(j+1).padStart(2,'0'),
+        name:d.name,art:{id:d.id,k:1}}:null; };
+      const a=mk(DATA.length-8+k), b=mk(DATA.length-4+k);
       if(a) railA.push(a);
       if(b) railB.push(b);
     }
-    imageRail(-1,HALF_W,-49.70,railA);
-    imageRail( 1,HALF_W,-49.70,railB);
+    imageRail(-1,HALF_W,-49.70,railA,4.30);
+    imageRail( 1,HALF_W,-49.70,railB,4.30);
   }
 
   // 门垛上的展柜
@@ -1329,10 +1324,16 @@ function buildCorridor(){
   for(const s of [-1,1]) endWall(s*(HALF_W-0.06),s*HALF_W,0,CEIL_H);
   endWall(-HALF_W,HALF_W,CEIL_H,H_H);
 
-  /* 门洞与走廊同宽（5.40 m）—— 这是"门不是隔断"最彻底的做法：
-     走廊侧墙走到 z=-52 就直接结束，门洞两侧没有任何门垛错台，
-     两扇门打开后完全退到侧墙的延长线上，视线里只剩一个开口。 */
-  const HW=HALF_W, DW=HW-0.06, DH=3.00;
+  /* 门洞与走廊同宽（5.40 m）：走廊侧墙走到 z=-52 就直接结束，两侧没有门垛错台。
+     但"整面 5.4 m 宽的玻璃"读不成一扇门 —— 那是一片幕墙。
+     所以洞内做成一趟玻璃门廊（storefront）：中间两扇 1.20 m 的重玻璃门，
+     两侧各一块 1.25 m 固定侧窗，竖梃落在 ±1.20（门轴）与 ±2.50（洞口）。
+     竖向切成三段，"两扇门 + 两块侧窗"一眼就读得出来，视线也仍然穿得过去。 */
+  const HW=HALF_W;
+  const DH=2.838;                 // 门扇净高（门底再留 20 mm 缝，顶到 2.858，不顶门头横梁）
+  const DL=1.20;                  // 单扇宽：1.5 m 太沉、0.9 m 又不像大门，1.20 正好
+  const DGZ=Z_END-0.28;           // 门扇平面：退进洞口 0.28 m，门洞才有厚度
+  const HEAD_Y=2.86;              // 门头横梁下沿 = 门扇顶
 
   /* 门洞进深 0.62 m：墙上是一个"有厚度的洞"，站在走廊里能看见洞的侧壁与洞口下沿。 */
   const ZJ=Z_END-0.62;
@@ -1344,7 +1345,6 @@ function buildCorridor(){
   const lintel=plane(HW*2-0.10,0.62,MAT.jamb);
   lintel.position.set(0,3.048,Z_END-0.31); lintel.rotation.x=Math.PI/2;
   box(HW*2-0.02,0.016,0.64,0,0.008,Z_END-0.31,MAT.plinth);   // 门槛石
-  box(HW*2-0.06,0.010,0.075,0,0.019,Z_END-0.18,MAT.seam);    // 门轨
 
   /* 门后不是画片：把大展厅第一段真实几何建出来。
      开门后透视会随视角变化、天花板在门楣上方陡然升高，跨过门槛时与 buildHall 同材质同坐标。 */
@@ -1357,22 +1357,21 @@ function buildCorridor(){
   spill.rotation.x=-Math.PI/2; spill.position.set(0,0.012,Z_END+1.75);
   PORTAL.spill=spillMat;
 
-  // 门框（贴在洞口前沿）：只留一圈 0.10 m 的金属边，不再有门垛
-  box(0.10,3.05,0.10,-HW+0.03,1.525,Z_END-0.03,MAT.dark);
-  box(0.10,3.05,0.10, HW-0.03,1.525,Z_END-0.03,MAT.dark);
-  box(HW*2+0.02,0.10,0.10,0,3.05,Z_END-0.03,MAT.dark);
+  /* 洞口边框：上下左右包一圈石墨灰，压在墙面上 7 cm。
+     旧版这一圈只有 10 cm 宽的 MAT.dark，明度和墙几乎一样，远看等于没有框。 */
+  for(const s of [-1,1]) box(0.15,CEIL_H,0.07, s*(HW-0.075), CEIL_H/2, Z_END+0.018, MAT.frame);
+  box(HW*2,0.15,0.07, 0, CEIL_H-0.075, Z_END+0.018, MAT.frame);
+  box(HW*2-0.34,0.006,0.08, 0, 0.022, DGZ+0.115, MAT.brass);   // 门槛铜压条
 
-  /* 门楣上不再挂第二块牌：门内 12 m 处那块「梗年鉴 2010—2023」已经承担了
-     "里面是什么"，再挂一条同义横批只会和它叠成一片。门楣留深色门框即可。 */
+  /* ---- 门廊主体：门头横梁 / 四根竖梃 / 两块固定侧窗 / 玻璃丝印 ---- */
+  portalFront(DGZ);
 
-  // 双扇门：门轴就在走廊侧墙线上（±HALF_W），打开后门扇与侧墙齐平
-  const leafL=makeLeaf(true,DW);  leafL.position.set(DW/2,0,0); leafL.userData.door=1;
-  const leafR=makeLeaf(false,DW); leafR.position.set(-DW/2,0,0); leafR.userData.door=1;
-
+  // 双扇门：门轴在 ±1.20，向展厅方向开；全开时两扇与视线平行，只留一道玻璃边
+  const leafL=makeLeaf(true,DL,DH);  leafL.position.set(DL/2,0,0);
+  const leafR=makeLeaf(false,DL,DH); leafR.position.set(-DL/2,0,0);
   const gateL=new THREE.Group(), gateR=new THREE.Group();
-  // 门扇退进洞口 0.26 m：关门时能看到门缝的凹进，开门时门扇退到洞内贴墙
-  gateL.position.set(-HW+0.06,0,Z_END-0.26);
-  gateR.position.set( HW-0.06,0,Z_END-0.26);
+  gateL.position.set(-DL,0,DGZ);
+  gateR.position.set( DL,0,DGZ);
   gateL.add(leafL); gateR.add(leafR);
   world.add(gateL); world.add(gateR);
   DOORLEAF.L=gateL; DOORLEAF.R=gateR;
@@ -1383,7 +1382,8 @@ function buildCorridor(){
 
   // 门楣招牌与提示
   /* 说明：门楣 y>3.05 一律被顶棚挡死（顶棚是 y=3.05 的水平面），
-     所以"梗年鉴 · 时间轴大展厅"改写在右门扇上，见 doorFaceTexture。 */
+     所以"梗年鉴 · 时间轴大展厅"与"点击开门"都改成玻璃上的丝印，
+     落在门廊两侧的固定侧窗上（见 portalFront），不再是悬在玻璃中间的牌子。 */
 
   setUI('corridor');
 }
@@ -1463,28 +1463,93 @@ RAIL.cw=RAIL.w+RAIL.mat*2;     // 卡纸 0.74 × 0.96
 RAIL.ch=RAIL.h+RAIL.mat*2;
 RAIL.ow=RAIL.cw+RAIL.bar*2;    // 外框 0.83 × 1.05
 RAIL.oh=RAIL.ch+RAIL.bar*2;
-RAIL.pitch=RAIL.ow+RAIL.gap;   // 相邻画框中心距 0.95
 
-const railItem=j=>{ const d=DATA[j]; return d?{id:d.id,name:d.name,num:String(j+1).padStart(2,'0')}:null; };
+/* 横版画框：同一套边距（mat .06 / bar .045），长短边对调。
+   画心 0.76×0.57，卡纸 0.88×0.69，外框 0.97×0.78。
+   梗图横竖比例差得远（0.56~1.93），横图硬塞进 0.62×0.84 的竖画心只剩四成面积、
+   上下空出两大片卡纸；索性按原图比例给框 —— 竖图/方图进竖框，横图进横框。
+   横框做得比竖框略小一档，一组里大大小小错落，本来就是展墙上常见的挂法，
+   也让"两横一竖"（3.01 m）塞进主展板与后墙之间那 3.5 m 后，两端还各余 9.5 cm。 */
+const RAIL_L={w:0.76,h:0.57};
+RAIL_L.cw=RAIL_L.w+RAIL.mat*2;
+RAIL_L.ch=RAIL_L.h+RAIL.mat*2;
+RAIL_L.ow=RAIL_L.cw+RAIL.bar*2;
+RAIL_L.oh=RAIL_L.ch+RAIL.bar*2;
 
-function drawRailPhoto(g,w,h,img){
+/* 每张专属影像的原图宽高比（assets/memes/art/<id>-<k>.jpg 实测，构建时量好写死）。
+   运行时不必等图加载完就能定框型，不会出现"先竖框后换横框"的跳动。
+   某位缺失（还没配图）就当 1，落竖框。 */
+const ART_R={'chuangguan-1':0.75,'chuangguan-2':1.38,'chuangguan-3':1.33,'dingzhen-1':0.78,'dingzhen-2':1.60,'dingzhen-3':1.11,'heqiliao-1':1.46,'heqiliao-2':1.00,'heqiliao-3':1.00,'houyan-1':1.07,'houyan-2':1.78,'houyan-3':1.35,'huaqiang-1':1.60,'huaqiang-2':1.15,'huaqiang-3':0.74,'jinimei-1':1.00,'jinimei-2':1.69,'jinimei-3':1.60,'jinkela-1':0.70,'jinkela-2':1.60,'jinkela-3':1.60,'jitang-1':1.01,'jitang-2':1.60,'jitang-3':1.41,'jiuzhuan-1':1.11,'jiuzhuan-2':1.00,'jiuzhuan-3':1.50,'kangshen-1':1.60,'kangshen-2':0.56,'kangshen-3':1.78,'koushui-1':0.90,'koushui-2':1.60,'koushui-3':1.35,'lanlanlu-1':1.21,'lanlanlu-2':1.60,'lanlanlu-3':1.34,'lanshou-1':1.00,'lanshou-2':1.00,'lanshou-3':1.06,'leidian-1':1.37,'leidian-2':1.33,'leidian-3':1.33,'libogang-1':1.30,'libogang-2':1.45,'libogang-3':1.78,'nailong-1':1.00,'nailong-2':1.04,'nailong-3':1.00,'oligei-1':1.00,'oligei-2':1.00,'oligei-3':0.99,'xiaoniao-1':0.59,'xiaoniao-2':0.94,'xiaoniao-3':1.00,'xigai-1':1.26,'xigai-2':1.00,'xigai-3':1.19,'yanpai-1':0.56,'yanpai-2':1.00,'yanpai-3':0.75,'yemen-1':1.16,'yemen-2':1.78,'yemen-3':0.75,'yyds-1':1.00,'yyds-3':1.56,'zhidou-1':1.73,'zhidou-2':1.00,'zhidou-3':1.10,'chuangguan-4':0.95,'dingzhen-4':0.80,'heqiliao-4':0.80,'houyan-4':1.23,'huaqiang-4':0.90,'jinimei-4':0.55,'jinkela-4':0.74,'jitang-4':1.09,'jiuzhuan-4':0.73,'kangshen-4':0.75,'koushui-4':0.67,'lanlanlu-4':1.15,'lanshou-4':0.84,'leidian-4':1.00,'libogang-4':0.61,'nailong-4':1.00,'oligei-4':1.00,'xiaoniao-4':0.95,'xigai-4':0.75,'yanpai-4':0.56,'yemen-4':0.75,'yyds-4':0.72,'zhidou-4':1.73};
+const MAIN_R={'chuangguan':1.87,'dingzhen':0.87,'heqiliao':1.00,'houyan':1.78,'huaqiang':1.08,'jinimei':0.99,'jinkela':1.50,'jitang':1.77,'jiuzhuan':1.78,'kangshen':1.63,'koushui':1.70,'lanlanlu':0.89,'lanshou':1.11,'leidian':1.33,'libogang':1.34,'nailong':1.87,'oligei':0.78,'xiaoniao':1.60,'xigai':0.60,'yanpai':1.33,'yemen':1.78,'yyds':0.75,'zhidou':1.92};   // 各厅主图（原始影像）宽高比
+const RAIL_LAND=1.45;          // 原图比超过这个值（约 3:2 以上）就给横框
+const LAB_Y=RAIL.y-RAIL.oh/2-0.058;   // 展签基线：一律按竖框下沿算，横框也用它
+
+/* 展厅影像位现在统一走 loadArt（assets/memes/art/<id>-<k>.jpg），
+   不再按索引取邻厅主图，所以原来的 railItem() 已移除。 */
+
+/* 卡纸底色，与 MAT.card 同调：画心平面与实体衬边拼在一起不能出现第二块颜色 */
+const MAT_CARD='#f4f0e4';
+
+/* 画心版式：卡纸装裱。
+   梗图横竖比例各异（0.56 ~ 1.93），统一塞进 0.62×0.84 的竖画心后，
+   横图只占中间一条、四周一大片空 —— 读起来像"纸上贴了张邮票"。
+   改成美术馆装裱法：米色卡纸做承载面，照片带白边浮贴其上（投影落在卡纸上），
+   底部留白区排一行档案图注（编号 / 年份 / 馆藏名）。留白变成版式，而不是空洞。
+   图仍按 contain 完整呈现，不裁切 —— 梗图的字幕常在边缘，裁一刀就废了。 */
+function drawRailPhoto(g,w,h,img,meta){
+  /* 1. 卡纸底：冷暖米白 + 一层极淡斜向纸纹 + 边线 */
+  g.fillStyle=MAT_CARD; g.fillRect(0,0,w,h);
+  const lg=g.createLinearGradient(0,0,w,h);
+  lg.addColorStop(0,'rgba(255,255,255,.22)');
+  lg.addColorStop(.52,'rgba(255,255,255,0)');
+  lg.addColorStop(1,'rgba(122,110,88,.08)');
+  g.fillStyle=lg; g.fillRect(0,0,w,h);
+  g.strokeStyle='rgba(92,102,96,.20)'; g.lineWidth=1; g.strokeRect(.5,.5,w-1,h-1);
+
   if(img){
-    /* 相纸：比卡纸更白的冷白，四周压一道极细灰线 ——
-       否则相纸与 MAT.card 几乎同色，画心边界会糊成一片白。 */
-    g.fillStyle='#fdfcf7'; g.fillRect(0,0,w,h);
-    g.strokeStyle='rgba(60,72,74,.16)'; g.lineWidth=1;
-    g.strokeRect(.5,.5,w-1,h-1);
-    const pad=Math.round(w*0.045);
-    const k=Math.min((w-pad*2)/img.width,(h-pad*2)/img.height);
-    const dw=img.width*k, dh=img.height*k;
-    const dx=(w-dw)/2, dy=(h-dh)/2;
+    const M=Math.round(w*0.072);                      // 卡纸左右页边
+    const availW=w-M*2;
+    const capH=h*0.710;                               // 照片卡最大高度：余下给图注
+    const pad=Math.max(6,Math.round(Math.min(availW,capH)*0.032));  // 照片白边
+    /* contain：短边决定缩放，横图满宽、竖图满高 */
+    const k=Math.min((availW-pad*2)/img.width,(capH-pad*2)/img.height);
+    const iw=img.width*k, ih=img.height*k;
+    const fw=iw+pad*2, fh=ih+pad*2;
+    const fx=(w-fw)/2;
+    const fy=h*0.470-fh/2;                            // 光学中心：略偏上，底边留给图注
+    /* 照片卡：白相纸 + 落在卡纸上的投影 —— 这一道影是"浮贴"的关键 */
     g.save();
-    g.shadowColor='rgba(16,26,28,.32)'; g.shadowBlur=9; g.shadowOffsetY=3;
-    g.fillStyle='#e9e5d8'; g.fillRect(dx-2,dy-2,dw+4,dh+4);
+    g.shadowColor='rgba(42,54,52,.34)'; g.shadowBlur=13; g.shadowOffsetY=5;
+    g.fillStyle='#fffefb'; g.fillRect(fx,fy,fw,fh);
     g.restore();
-    g.drawImage(img,dx,dy,dw,dh);
-    g.strokeStyle='rgba(20,32,34,.16)'; g.lineWidth=1;
-    g.strokeRect(dx+.5,dy+.5,dw-1,dh-1);
+    g.drawImage(img,fx+pad,fy+pad,iw,ih);
+    g.strokeStyle='rgba(26,38,40,.30)'; g.lineWidth=1;
+    g.strokeRect(fx+.5,fy+.5,fw-1,fh-1);
+
+    /* 2. 档案图注：紧贴照片下沿（装裱上叫加重底边，横图底下那片宽卡纸正好落字） */
+    if(meta){
+      const top=fy+fh;
+      const room=h-top-Math.round(h*0.045);
+      g.textAlign='center'; g.textBaseline='top';
+      if(room>40){
+        const ny=Math.min(top+Math.round(h*0.050),h-Math.round(h*0.045)-42);
+        const tiny=[meta.no?('NO.'+meta.no):'',meta.year||''].filter(Boolean).join('   ·   ');
+        g.fillStyle='rgba(76,92,88,.62)'; g.font='600 10px '+FONT;
+        g.fillText(tiny,w/2,ny);
+        let s=16; g.font='600 '+s+'px '+FONT;
+        while(g.measureText(meta.name).width>w*0.84 && s>9){ s-=1; g.font='600 '+s+'px '+FONT; }
+        g.fillStyle='#2f474a';
+        g.fillText(meta.name,w/2,ny+16);
+        /* 名字下方一道 accent 短线，和展签的厅色呼应 */
+        g.fillStyle=meta.hi||'rgba(122,136,130,.50)';
+        g.fillRect(w/2-13,ny+16+s+7,26,2);
+      } else if(room>16){
+        g.fillStyle='#3b5356'; g.font='600 12px '+FONT;
+        let s=12; g.font='600 '+s+'px '+FONT;
+        while(g.measureText(meta.name).width>w*0.86 && s>8){ s-=1; g.font='600 '+s+'px '+FONT; }
+        g.fillText(meta.name,w/2,top+5);
+      }
+    }
   } else {
     /* 缺图：套用走廊海报的"档案待补"卡 —— 深灰底、网格、虚线档案框、两行字 */
     g.fillStyle='#2e3a3c'; g.fillRect(0,0,w,h);
@@ -1503,20 +1568,37 @@ function drawRailPhoto(g,w,h,img){
     g.strokeStyle='rgba(255,255,255,.22)'; g.lineWidth=2; g.strokeRect(6,6,w-12,h-12);
   }
 }
-function railPhotoTexture(item){
-  const W=320, H=434;      // 与 0.62:0.84 同比
+function railPhotoTexture(item,R){
+  /* 画布比例跟画框实际比例走：以前只分竖/横两档（320×434 / 434×320），
+     侧墙 0.62:0.84 差 2% 看不出来，后墙那些很宽的框就会被横向拉伸 */
+  const H=434;
+  const W=Math.max(240,Math.round(H*((R&&R.w/R.h)||0.738)));
   const c=document.createElement('canvas'); c.width=W; c.height=H;
   const g=c.getContext('2d');
   const tex=new THREE.CanvasTexture(c);
   tex.colorSpace=THREE.SRGBColorSpace;
   tex.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+  const meta=item?{no:item.num,name:item.name,hi:item.hi,
+    year:((DATA.find(d=>d.id===(item.art?item.art.id:item.id))||{}).year)||''}:null;
   const paint=img=>{
-    if(item) drawRailPhoto(g,W,H,img);        // 已配图：真图，或加载失败落"影像待补"
-    else drawFrameEmpty(g,W,H,year+' · IMAGE  SLOT');
+    /* 已配图：真图，或加载失败落"影像待补"；图注跟画心一起重绘 */
+    if(item) drawRailPhoto(g,W,H,img,meta);
+    else drawFrameEmpty(g,W,H,'IMAGE  SLOT');
     tex.needsUpdate=true;
   };
-  paint(MEME_IMG[item.id]||null);
-  loadMeme(item.id,img=>paint(img));     // img 为 null 时画占位卡
+  if(item && item.art){
+    /* 本厅专属影像：先给主图占位（不闪白），专属图到了再覆盖 */
+    paint(MEME_IMG[item.art.id]||null);
+    loadArt(item.art.id,item.art.k,img=>{
+      if(img) paint(img);
+      else loadMeme(item.art.id,im2=>paint(im2));   // 专属图缺失 → 退回该梗主图
+    });
+  } else if(item){
+    paint(MEME_IMG[item.id]||null);
+    loadMeme(item.id,img=>paint(img));     // img 为 null 时画占位卡
+  } else {
+    paint(null);
+  }
   return tex;
 }
 /* 黄铜展签：左侧编号块 + 右侧图说，长名自动缩字号；hi 用厅主题色标出"本厅"那一幅 */
@@ -1534,25 +1616,38 @@ function railLabelTexture(num,name,hi){
     g.fillText(name,128,h/2+2);
   });
 }
-/* 一组竖向画框：side=-1 左墙 / +1 右墙；RW 墙的 x 绝对值；cz 组中心 z */
-function imageRail(side,RW,cz,items){
+/* 一组画框：side=-1 左墙 / +1 右墙；RW 墙的 x 绝对值；cz 组中心 z；maxW 可用墙宽 */
+function imageRail(side,RW,cz,items,maxW){
   if(!items||!items.length) return;
   const ry=side<0?Math.PI/2:-Math.PI/2;
-  const n=items.length;
-  const total=n*RAIL.ow+(n-1)*RAIL.gap;
-  const first=cz+total/2-RAIL.ow/2;
-  const Y=RAIL.y, labY=Y-RAIL.oh/2-0.058;
-  items.forEach((it,k)=>{
-    const zc=first-k*RAIL.pitch;
+  /* 逐幅按原图比例选框型：横图进横框、竖图进竖框，整组仍按中心线对齐 */
+  const plan=items.map(it=>{
+    const r=(it.art&&ART_R[it.art.id+'-'+it.art.k])||1;
+    return {it,R:r>RAIL_LAND?RAIL_L:RAIL};
+  });
+  /* 墙段预算：主展板到后墙之间净宽只有 3.5 m，三幅加起来不能顶到展板边。
+     超了就裁掉末幅 —— 三幅全横的厅自动降到两幅，正好落在"图少就少挂一幅"。 */
+  const sum=()=>plan.reduce((s,p)=>s+p.R.ow,0)+(plan.length-1)*RAIL.gap;
+  while(plan.length>2 && sum()>(maxW||3.15)) plan.pop();
+  const total=sum();
+  const first=cz+total/2;                    // 组左端（z 最大侧）的框沿
+  let cursor=first;
+  plan.forEach(p=>{
+    const R=p.R, it=p.it, zc=cursor-R.ow/2;
+    cursor-=R.ow+RAIL.gap;
+    const Y=RAIL.y;
+    /* 展签统一压在同一条基线上（竖框底沿再下 58 mm）：
+       大小画混挂时若各自贴框，签牌会高低参差，一排读下来像没挂正 */
+    const labY=LAB_Y;
     /* 三层做实：外框 0.05 m 深 → 卡纸 → 画心。画心比卡纸面再前 4 mm，
        比框面前沿退 10 mm，侧面看得到凹陷，正面才像"裱进框里的照片" */
-    box(0.020,RAIL.ch,RAIL.cw,side*(RW-0.026),Y,zc,MAT.card);                       // 卡纸衬边
-    box(0.050,RAIL.oh,RAIL.bar,side*(RW-0.025),Y,zc-RAIL.ow/2+RAIL.bar/2,MAT.frame); // 竖框条
-    box(0.050,RAIL.oh,RAIL.bar,side*(RW-0.025),Y,zc+RAIL.ow/2-RAIL.bar/2,MAT.frame);
-    box(0.050,RAIL.bar,RAIL.ow,side*(RW-0.025),Y+RAIL.oh/2-RAIL.bar/2,zc,MAT.frame); // 横框条
-    box(0.050,RAIL.bar,RAIL.ow,side*(RW-0.025),Y-RAIL.oh/2+RAIL.bar/2,zc,MAT.frame);
-    texPlane(RAIL.w,RAIL.h,railPhotoTexture(it),side*(RW-0.040),Y,zc,ry);            // 画心：真图/待补
-    box(0.008,0.070,0.44,side*(RW-0.006),labY,zc,MAT.plate);                        // 黄铜展签
+    box(0.020,R.ch,R.cw,side*(RW-0.026),Y,zc,MAT.card);                       // 卡纸衬边
+    box(0.050,R.oh,R.bar,side*(RW-0.025),Y,zc-R.ow/2+R.bar/2,MAT.frame);      // 竖框条
+    box(0.050,R.oh,R.bar,side*(RW-0.025),Y,zc+R.ow/2-R.bar/2,MAT.frame);
+    box(0.050,R.bar,R.ow,side*(RW-0.025),Y+R.oh/2-R.bar/2,zc,MAT.frame);      // 横框条
+    box(0.050,R.bar,R.ow,side*(RW-0.025),Y-R.oh/2+R.bar/2,zc,MAT.frame);
+    texPlane(R.w,R.h,railPhotoTexture(it,R),side*(RW-0.040),Y,zc,ry);         // 画心：真图/待补
+    box(0.008,0.070,0.44,side*(RW-0.006),labY,zc,MAT.plate);                  // 黄铜展签
     texPlane(0.424,0.060,railLabelTexture(it.num,it.name,it.hi),side*(RW-0.0115),labY,zc,ry);
   });
 }
@@ -1811,17 +1906,28 @@ function yearStrip(side,zc,Y,j){
 }
 
 /* 任意朝向上的窄长装饰画（0.55×0.90）：用 Group 局部坐标，省得为每面墙重算轴向 */
-function wallArt(x,y,z,ry,accent,idx){
-  const g=new THREE.Group(); g.position.set(x,y,z); g.rotation.y=ry; world.add(g);
-  const mk=(geo,px,py,pz,mat)=>{ const m=new THREE.Mesh(geo,mat); m.position.set(px,py,pz); g.add(m); return m; };
-  mk(new THREE.BoxGeometry(0.49,0.84,0.010),0,0,0.005,MAT.card);         // 卡纸
-  const art=new THREE.Mesh(new THREE.PlaneGeometry(0.42,0.64),
-    new THREE.MeshBasicMaterial({map:artTexture(accent,idx),side:THREE.DoubleSide}));
-  art.position.set(0,0,0.013); g.add(art);                                // 画心
-  mk(new THREE.BoxGeometry(0.030,0.90,0.026),-0.260,0,0.008,MAT.frame);   // 竖框
-  mk(new THREE.BoxGeometry(0.030,0.90,0.026), 0.260,0,0.008,MAT.frame);
-  mk(new THREE.BoxGeometry(0.550,0.030,0.026),0, 0.435,0.008,MAT.frame);  // 横框
-  mk(new THREE.BoxGeometry(0.550,0.030,0.026),0,-0.435,0.008,MAT.frame);
+/* ================= 后墙「② 传播与演变」两侧的档案画框 =================
+   左「原始影像」= 该梗的主图；右「二创影像」= assets/memes/art/<id>-4.jpg。
+   框型按图片比例自适应，一对框面积相等（0.50 m²）——大小错落但仍读成一组，
+   和侧墙混挂的语言一致。这里原来挂的是程序生成的几何色块（圆 + 斜条），
+   远看跟"忘了装图"没区别。 */
+function backFrame(side,x,y,z,d){
+  const it=side<0
+    ? {id:d.id,           num:'04', name:'原始影像', hi:null}
+    : {art:{id:d.id,k:4}, num:'05', name:'二创影像', hi:d.accent};
+  const r=(it.art?(ART_R[it.art.id+'-'+it.art.k]||1):(MAIN_R[it.id]||0.74));
+  let h=Math.sqrt(0.50/r), w=r*h;                 // 面积定值 → 一对框轻重相当
+  if(h>1.04){ h=1.04; w=r*h; }
+  if(w>1.08){ w=1.08; h=w/r; }
+  const mat=0.06, bar=0.045;
+  const cw=w+mat*2, ch=h+mat*2;                   // 卡纸
+  const ow=cw+bar*2, oh=ch+bar*2;                 // 外框
+  box(cw,ch,0.020,x,y,z+0.026,MAT.card);                              // 卡纸衬边
+  box(bar,oh,0.050,x-ow/2+bar/2,y,z+0.025,MAT.frame);                 // 左右框条
+  box(bar,oh,0.050,x+ow/2-bar/2,y,z+0.025,MAT.frame);
+  box(ow,bar,0.050,x,y+oh/2-bar/2,z+0.025,MAT.frame);                 // 上下框条
+  box(ow,bar,0.050,x,y-oh/2+bar/2,z+0.025,MAT.frame);
+  texPlane(w,h,railPhotoTexture(it,{w,h}),x,y,z+0.040,0);             // 画心：真图/待补
 }
 /* 落地灯：细金属杆 + 暖白灯罩（自发光）。
    罩内不再放真实光源 —— 它正上方就是四角补光里的那一盏，灯数维持在 4 盏，
@@ -1868,15 +1974,15 @@ function roomDecor(i,d,RW,RZ,ZF){
   /* 2. 后墙标题牌下方两角：落地灯（1.70 m，不遮标题牌与后墙展板）
      灯往墙角退到 -5.90 —— 给侧墙影像栏的第 3 幅让出正面视野，不再立在画框前 */
   for(const s of [-1,1]) floorLamp(s*3.55,RZ+0.30);
-  /* 3. 侧墙空白段（主展板与后墙之间 3.5 m）：三联影像栏，画心是本厅与左右邻厅的梗图 */
-  const railItems=[];
-  for(const k of [-1,0,1]){
-    const j=(i+k+DATA.length)%DATA.length;
-    const it=railItem(j); if(it){ if(k===0) it.hi=d.accent; railItems.push(it); }
-  }
+  /* 3. 侧墙空白段（主展板与后墙之间 3.5 m）：画框组。
+     三幅都取自本厅主题的专属影像（assets/memes/art/<id>-1..3.jpg），
+     不再拿邻厅的图凑数 —— 走到哪一厅，墙上就是哪一厅的梗。
+     缺幅的厅（只留下两张）自动少挂一幅，编号仍按 01..0n 连续。 */
+  const railItems=[1,2,3].filter(k=>ART_R[d.id+'-'+k])
+    .map((k,j)=>({art:{id:d.id,k}, num:'0'+(j+1), name:d.name, hi:j===1?d.accent:null}));
   for(const s of [-1,1]) imageRail(s,RW,-4.30,railItems);
-  /* 3b. 后墙展板之外的两条空墙：各一幅窄长装饰画（原来的侧墙双联缩成一幅挪到这里） */
-  for(const s of [-1,1]) wallArt(s*2.60,1.50,RZ+0.055,0,d.accent,i+(s>0?1:0));
+  /* 3b. 后墙展板两侧：左「原始影像」右「二创影像」一对档案画框 */
+  for(const s of [-1,1]) backFrame(s,s*2.62,1.52,RZ,d);
   /* 4. 顶棚四角向下补光 + 地面轻微光斑（走廊灯组此时是关的，室内只靠这四盏） */
   for(const sx of [-1,1]) for(const sz of [-1,1]){
     const cx=sx*3.28, czz=sz>0?ZF-1.15:RZ+1.15;
@@ -2312,19 +2418,21 @@ function buildHall(){
   vestibule();
   hallBanner();
   /* 门洞内壁 + 敞着的两扇门 + 门后一小段走廊：
-     否则从展厅回头，门只是一块空洞（对面世界的几何在走廊模式里才建）。 */
-  const bHW=HALF_W, bDW=bHW-0.06;
+     否则从展厅回头，门只是一块空洞（对面世界的几何在走廊模式里才建）。
+     门廊与开着的两扇门和走廊侧同一套尺寸，来回走的时候门不会"换一扇"。 */
+  const bHW=HALF_W;
   for(const s of [-1,1]){
     const rv=plane(0.62,3.05,MAT.jamb);
     rv.position.set(s*(bHW-0.06),1.525,H_Z0+0.31); rv.rotation.y=s>0?-Math.PI/2:Math.PI/2;
   }
   const lin2=plane(bHW*2-0.10,0.62,MAT.jamb);
   lin2.position.set(0,3.048,H_Z0+0.31); lin2.rotation.x=Math.PI/2;
+  portalFront(H_Z0-0.28);
   for(const sgn of [-1,1]){
     const g=new THREE.Group();
-    g.position.set(sgn*(bHW-0.06),0,H_Z0-0.26); g.rotation.y=-sgn*DOOR_OPEN;
-    const leaf=makeLeaf(sgn<0,bDW);
-    leaf.position.set(-sgn*bDW/2,0,0);
+    g.position.set(sgn*1.20,0,H_Z0-0.28); g.rotation.y=-sgn*DOOR_OPEN;
+    const leaf=makeLeaf(sgn<0,1.20,2.838);
+    leaf.position.set(-sgn*0.60,0,0);
     g.add(leaf); world.add(g);
   }
   {
