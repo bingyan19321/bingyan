@@ -662,6 +662,21 @@ function loadEnd(n,cb){
   im.onerror=()=>{ END_BAD[n]=1; done(null); };
   im.src='assets/end/'+n+'.jpg';
 }
+/* 大展厅西端墙的剪报影像：assets/late/<id>.jpg —— 2023 之后才流传开的梗，
+   与 23 个展厅、年份长栏、走廊尽头八幅都取不同的图。 */
+const LATE_IMG={}, LATE_BAD={}, LATE_WAIT={}, LATE_LOADING={};
+function loadLate(id,cb){
+  if(LATE_IMG[id]){ cb(LATE_IMG[id]); return; }
+  if(LATE_BAD[id]){ cb(null); return; }
+  (LATE_WAIT[id]=LATE_WAIT[id]||[]).push(cb);
+  if(LATE_LOADING[id]) return;
+  LATE_LOADING[id]=1;
+  const im=new Image();
+  const done=v=>{ LATE_LOADING[id]=0; (LATE_WAIT[id]||[]).forEach(f=>f(v)); LATE_WAIT[id]=[]; };
+  im.onload=()=>{ LATE_IMG[id]=im; done(im); };
+  im.onerror=()=>{ LATE_BAD[id]=1; done(null); };
+  im.src='assets/late/'+id+'.jpg';
+}
 /* 查不到影像资料的梗：做成统一的"档案待补"卡，而不是留一块彩色色块 */
 function drawPoster(g,w,h,d,idx,img,missing){
   const bandH=372;
@@ -1306,8 +1321,6 @@ function buildCorridor(){
   corridorPlant( 2.36,-24.2,3.4);
   /* 入口门厅：右侧墙一块 1.2×1.8 的照片墙留言板（氛围件，不可点） */
   photoBoard(1,1.55);
-  /* 走廊中段：正对 -32.2 壁龛的那面空墙垛挂一块 1.6×1.0 剪报拼贴板 */
-  corkBoard(1,-32.2);
   /* 吊挂装置：每隔 8 m 在光槽之间吊一件扁平环 / 片，最低点 2.67 m，不挡行走视线 */
   hangPiece(-4.2,0,'#b8bbb2');
   hangPiece(-12.2,1,'#ddd3bd');
@@ -1744,21 +1757,39 @@ function panelTex(W,H,draw){
   return {tex:t,paint:()=>{ draw(g,W,H); t.needsUpdate=true; }};
 }
 
-/* ============ B. 剪报拼贴板：1.6×1.0 软木 + 错落卡片 ============ */
-const CORK={w:1.60,h:1.00,bar:0.045,cw:0.38,ch:0.44};   // 开口 1.51 × 0.91
-const CORK_CARDS=[
-  {x:-0.47,y: 0.210,r:-3.2,id:'leidian', n:['那年的"电击"名场面','截图至今还在转']},
-  {x: 0.00,y: 0.220,r: 2.4,id:'lanshou', n:['失恋电台 · 方言走音','一句"蓝瘦香菇"']},
-  {x: 0.47,y: 0.200,r:-2.0,id:'jinimei', n:['选秀舞台的一段介绍','被剪成十秒循环']},
-  {x:-0.24,y:-0.205,r: 2.8,id:'yyds',    n:['四个字母的夸法','从此变成通用词']},
-  {x: 0.26,y:-0.215,r:-2.6,id:'huaqiang',n:['瓜摊前的两句台词','被做成表情包']}
+/* ============ B. 剪报墙：整面软木 + 图钉剪报（大展厅西端墙，2024—2026） ============
+   原来走廊 -32.2 那块 1.6×1.0 的剪报板已经撤掉；同一套语言放大成一整面墙：
+   软木底 + 米色剪报 + 红图钉 + 两行手写注。三排年份，每排五张，左侧一列年份签。 */
+const MEMO={w:7.84,h:3.90,bar:0.070,cy:2.38,cw:1.19,ch:1.06,cg:0.20,rg:0.18,
+  cols:5,left:0.52,gap:0.14,tagW:0.42,tagH:0.31};
+/* 剪报卡纸的画布与照片窗口：窗口 596×427（≈1.40），
+   与 16:9、4:3、1:1 的梗图都接得上；比例差太大时整幅放入，不切掉字幕 */
+const MC={w:640,h:570,pad:16,pw:608,ph:418,mar:30};
+const MEMO_ITEMS=[
+  {id:'banwei',    y:2024,cap:['上班上出来的一身疲态','被网友叫成"班味"'],      r:-1.4,dy: 0.006},
+  {id:'citybucity',y:2024,cap:['外国博主一路念叨','"city 不 city 啊"'],          r: 1.2,dy:-0.006},
+  {id:'songchi',   y:2024,cap:['行李丢了也不慌','一句"松弛感"就接住了'],        r:-0.9,dy: 0.008},
+  {id:'toushegan', y:2024,cap:['走路带一点鬼祟','"偷感很重"'],                   r: 1.6,dy:-0.004},
+  {id:'nazhale',   y:2024,cap:['被问什么都回一句','"那咋了"'],                   r:-1.1,dy: 0.004},
+  {id:'jiakang',   y:2025,cap:['直播里全程瞪眼大喊','甲亢哥的中国行'],           r: 1.0,dy: 0.006},
+  {id:'labubu',    y:2025,cap:['长着尖牙的毛绒挂件','一只难求的拉布布'],        r:-1.3,dy:-0.006},
+  {id:'suchao',    y:2025,cap:['城市联赛的看台','一票难求的"苏超"'],             r: 1.4,dy: 0.005},
+  {id:'langlang',  y:2025,cap:['想走出浪浪山的小妖','《浪浪山小妖怪》'],         r:-0.8,dy:-0.007},
+  {id:'jipaige',   y:2025,cap:['"做完你的做你的"','景德镇鸡排哥'],               r: 1.1,dy: 0.004},
+  {id:'hangbao',   y:2026,cap:['机器人上台打醉拳','弹幕齐刷"夯爆了"'],           r:-1.5,dy: 0.006},
+  {id:'shoucuo',   y:2026,cap:['拒绝 AI 的纯手工','"正宗老 CG，手搓"'],          r: 1.3,dy:-0.005},
+  {id:'ainilaiji', y:2026,cap:['剥好一盘柚子送自己','"爱你老己，明天见"'],       r:-1.0,dy: 0.007},
+  {id:'haubao',    y:2026,cap:['海外博主成箱往回搬','"中国购物开箱"'],           r: 1.5,dy:-0.006},
+  {id:'bushaoxin', y:2026,cap:['吃完火锅不反酸','"万物皆可不烧心"'],             r:-1.2,dy: 0.005}
 ];
-function drawCork(g,w,h){
-  const PX=w/(CORK.w-CORK.bar*2);                        // 600 px/m
-  /* 软木板：低饱和暖灰绿 + 细颗粒 + 四周压暗（否则贴墙是一片死板色块） */
+const MEMO_ROWS=[2024,2025,2026];
+
+/* 软木面：低饱和暖灰绿 + 细颗粒 + 四周压暗。只画板面，剪报是独立网格（要清晰） */
+function drawMemoCork(g,w,h){
   g.fillStyle='#a9b3a2'; g.fillRect(0,0,w,h);
-  for(let i=0;i<5200;i++){
-    const x=Math.random()*w, y=Math.random()*h, r=.6+Math.random()*1.9, t=Math.random();
+  const n=Math.round(w*h/95);
+  for(let i=0;i<n;i++){
+    const x=Math.random()*w, y=Math.random()*h, r=1.4+Math.random()*3.4, t=Math.random();
     g.fillStyle = t<.50?'rgba(120,126,110,'+(.10+Math.random()*.20).toFixed(2)+')'
                : t<.82?'rgba(214,212,196,'+(.12+Math.random()*.22).toFixed(2)+')'
                       :'rgba(86,92,80,'+(.10+Math.random()*.18).toFixed(2)+')';
@@ -1766,72 +1797,123 @@ function drawCork(g,w,h){
   }
   const rg=g.createRadialGradient(w/2,h/2,h*.24,w/2,h/2,h*.92);
   rg.addColorStop(0,'rgba(255,255,255,.10)'); rg.addColorStop(.62,'rgba(0,0,0,0)');
-  rg.addColorStop(1,'rgba(30,40,34,.26)');
+  rg.addColorStop(1,'rgba(30,40,34,.22)');
   g.fillStyle=rg; g.fillRect(0,0,w,h);
-
-  const CW=Math.round(CORK.cw*PX), CH=Math.round(CORK.ch*PX);
-  const clip=c=>{
-    const cx=w/2+c.x*PX, cy=h/2-c.y*PX;
-    g.save(); g.translate(cx,cy); g.rotate(c.r*Math.PI/180);
-    g.shadowColor='rgba(22,32,28,.34)'; g.shadowBlur=11; g.shadowOffsetY=5;
-    g.fillStyle='#f5eedc'; g.fillRect(-CW/2,-CH/2,CW,CH);
-    g.shadowColor='transparent';
-    g.strokeStyle='rgba(64,62,48,.20)'; g.lineWidth=1;
-    g.strokeRect(-CW/2+.5,-CH/2+.5,CW-1,CH-1);
-    /* 小图：contain 居中等候 loadMeme；缺图仍用同一张"影像待补"卡，不留白块 */
-    const iw=CW-24, ih=Math.round(CH*.70), ix=-iw/2, iy=-CH/2+12;
-    const img=FRAME_IMAGES?MEME_IMG[c.id]:null;
-    if(img){
-      const k=Math.min(iw/img.width,ih/img.height);
-      const dw=img.width*k, dh=img.height*k;
-      g.drawImage(img,ix+(iw-dw)/2,iy+(ih-dh)/2,dw,dh);
-    } else if(!FRAME_IMAGES){
-      g.fillStyle='#efe9db'; g.fillRect(ix,iy,iw,ih);
-      g.setLineDash([6,6]); g.strokeStyle='rgba(45,90,88,.24)'; g.lineWidth=1.5;
-      g.strokeRect(ix+9,iy+9,iw-18,ih-18); g.setLineDash([]);
-      g.textAlign='center'; g.textBaseline='middle';
-      g.fillStyle='rgba(45,90,88,.36)'; g.font='600 13px '+FONT;
-      g.fillText('影 像 位',ix+iw/2,iy+ih/2);
-    } else {
-      g.fillStyle='#2e3a3c'; g.fillRect(ix,iy,iw,ih);
-      g.setLineDash([5,5]); g.strokeStyle='rgba(255,255,255,.30)'; g.lineWidth=1.5;
-      g.strokeRect(ix+10,iy+10,iw-20,ih-20); g.setLineDash([]);
-      g.textAlign='center'; g.textBaseline='middle';
-      g.fillStyle='rgba(255,255,255,.66)'; g.font='700 15px '+FONT;
-      g.fillText('影像待补',w/2,iy+ih*.42);
-      g.fillStyle='rgba(255,255,255,.34)'; g.font='600 9px '+FONT;
-      g.fillText('IMAGE  MISSING',w/2,iy+ih*.62);
-    }
-    /* 两行手写感注释：楷体 + 轻微错行 */
-    g.textAlign='left'; g.textBaseline='alphabetic';
-    g.fillStyle='#4a5a52'; g.font='italic 600 18px '+HAND;
-    g.fillText(c.n[0],-CW/2+13,iy+ih+30);
-    g.fillStyle='#6f8079'; g.font='italic 500 15px '+HAND;
-    g.fillText(c.n[1],-CW/2+21,iy+ih+56);
-    /* 图钉：细圆点 + 一点高光 */
-    g.beginPath(); g.arc(0,-CH/2+11,6,0,7);
-    g.fillStyle='#c8534a'; g.fill();
-    g.beginPath(); g.arc(-1.6,-CH/2+9.4,2.2,0,7);
-    g.fillStyle='rgba(255,255,255,.55)'; g.fill();
-    g.restore();
-  };
-  /* 先下排后上排：上排卡片压住下排的上沿一点，读作"贴上去的第二层" */
-  [3,4,0,1,2].forEach(k=>clip(CORK_CARDS[k]));
 }
-function corkBoard(side,z){
-  const g=new THREE.Group(); g.position.set(side*HALF_W,1.35,z);
-  g.rotation.y=side>0?-Math.PI/2:Math.PI/2; world.add(g);
-  const body=new THREE.Mesh(new THREE.BoxGeometry(CORK.w-0.006,CORK.h-0.006,.05),
-    propMat('#c4b093',.88,.02));                       // 木质底板
-  body.position.z=.025; body.castShadow=false; body.receiveShadow=true; g.add(body);
-  const P=panelTex(906,546,drawCork);
-  P.paint(); if(FRAME_IMAGES) CORK_CARDS.forEach(c=>loadMeme(c.id,()=>P.paint()));
-  const face=new THREE.Mesh(new THREE.PlaneGeometry(CORK.w-CORK.bar*2-.004,CORK.h-CORK.bar*2-.004),
+
+/* 一张剪报：米色纸 + 照片 + 两行手写注 + 红图钉。
+   画布比纸大一圈，四周留出的透明边用来画投影（贴墙的纸没有投影会读成贴纸） */
+function memoCardTex(it){
+  const W=MC.w+MC.mar*2, H=MC.h+MC.mar*2;
+  return panelTex(W,H,(g,w,h)=>{
+    g.clearRect(0,0,w,h);
+    g.save();
+    g.shadowColor='rgba(26,36,32,.44)'; g.shadowBlur=17; g.shadowOffsetY=8;
+    g.fillStyle='#f6efdd'; g.fillRect(MC.mar,MC.mar,MC.w,MC.h);
+    g.restore();
+    g.strokeStyle='rgba(64,62,48,.20)'; g.lineWidth=1;
+    g.strokeRect(MC.mar+.5,MC.mar+.5,MC.w-1,MC.h-1);
+
+    const px=MC.mar+MC.pad, py=MC.mar+MC.pad;
+    const img=FRAME_IMAGES?LATE_IMG[it.id]:null;
+    if(img){
+      const ar=img.width/img.height, wr=MC.pw/MC.ph;
+      if(Math.max(ar,wr)/Math.min(ar,wr)<1.35){
+        /* 比例接近：铺满裁切，四周不露空 */
+        const k=Math.max(MC.pw/img.width,MC.ph/img.height);
+        const dw=img.width*k, dh=img.height*k;
+        g.save(); g.beginPath(); g.rect(px,py,MC.pw,MC.ph); g.clip();
+        g.drawImage(img,px+(MC.pw-dw)/2,py+(MC.ph-dh)/2,dw,dh);
+        g.restore();
+      } else {
+        /* 竖图/方图差得多：整幅放入，留出纸边，不切字幕 */
+        g.fillStyle='#efe8d6'; g.fillRect(px,py,MC.pw,MC.ph);
+        const k=Math.min((MC.pw-8)/img.width,(MC.ph-8)/img.height);
+        const dw=img.width*k, dh=img.height*k;
+        g.drawImage(img,px+(MC.pw-dw)/2,py+(MC.ph-dh)/2,dw,dh);
+        g.strokeStyle='rgba(120,116,98,.30)'; g.lineWidth=1;
+        g.strokeRect(px+(MC.pw-dw)/2+.5,py+(MC.ph-dh)/2+.5,dw-1,dh-1);
+      }
+    } else {
+      /* 图还没到（或总开关关掉）：纸上一块淡虚线的"影像位"，不留白块 */
+      g.fillStyle='#efe8d6'; g.fillRect(px,py,MC.pw,MC.ph);
+      g.setLineDash([10,9]); g.strokeStyle='rgba(45,90,88,.26)'; g.lineWidth=2;
+      g.strokeRect(px+14,py+14,MC.pw-28,MC.ph-28); g.setLineDash([]);
+      g.textAlign='center'; g.textBaseline='middle';
+      g.fillStyle='rgba(45,90,88,.42)'; g.font='700 26px '+FONT;
+      g.fillText('影 像 位',px+MC.pw/2,py+MC.ph*.46);
+      g.fillStyle='rgba(45,90,88,.28)'; g.font='600 15px '+FONT;
+      g.fillText('IMAGE  SLOT',px+MC.pw/2,py+MC.ph*.60);
+    }
+
+    /* 两行手写感注释：楷体 + 第二行稍微缩进 */
+    g.textAlign='left'; g.textBaseline='alphabetic';
+    g.fillStyle='#41524a'; g.font='italic 600 34px '+HAND;
+    g.fillText(it.cap[0],MC.mar+MC.pad,MC.mar+MC.ph+MC.pad+44);
+    g.fillStyle='#657870'; g.font='italic 500 29px '+HAND;
+    g.fillText(it.cap[1],MC.mar+MC.pad+12,MC.mar+MC.ph+MC.pad+86);
+
+    /* 图钉：细圆点 + 一点高光 */
+    const cx=MC.mar+MC.w/2, cy=MC.mar+14;
+    g.beginPath(); g.arc(cx,cy,8,0,7); g.fillStyle='#c8534a'; g.fill();
+    g.beginPath(); g.arc(cx-2,cy-2,3,0,7); g.fillStyle='rgba(255,255,255,.55)'; g.fill();
+  });
+}
+
+/* 年份签：贴在剪报墙左侧的一列小纸牌，读作"这一排是哪一年" */
+function memoYearTex(y){
+  return panelTex(260,170,(g,w,h)=>{
+    g.clearRect(0,0,w,h);
+    g.save();
+    g.shadowColor='rgba(26,36,32,.40)'; g.shadowBlur=13; g.shadowOffsetY=6;
+    g.fillStyle='#f6efdd'; g.fillRect(0,0,w,h);
+    g.restore();
+    g.strokeStyle='rgba(64,62,48,.22)'; g.lineWidth=1; g.strokeRect(.5,.5,w-1,h-1);
+    g.textAlign='center'; g.textBaseline='middle';
+    g.fillStyle='#2e4a48'; g.font='700 64px '+FONT;
+    g.fillText(String(y),w/2,h/2+2);
+  });
+}
+
+/* 把整面剪报墙砌到尽头墙上（buildHall 与 hallForecourt 都用这一份，
+   跨门槛时墙上的东西不会换一套） */
+function memoWall(){
+  const g=new THREE.Group();
+  g.position.set(0,0,H_Z1+0.004); world.add(g);
+  const body=new THREE.Mesh(new THREE.BoxGeometry(MEMO.w-0.008,MEMO.h-0.008,.05),
+    propMat('#c4b093',.88,.02));                        // 木质底板
+  body.position.set(0,MEMO.cy,.026); body.castShadow=false; body.receiveShadow=true; g.add(body);
+  const P=panelTex(1400,700,drawMemoCork); P.paint();
+  const face=new THREE.Mesh(new THREE.PlaneGeometry(MEMO.w-MEMO.bar*2-.004,MEMO.h-MEMO.bar*2-.004),
     new THREE.MeshBasicMaterial({map:P.tex,toneMapped:true}));
-  face.position.z=.052; g.add(face);
-  /* 外框沿墙面再压进 2 mm：框的背面与墙面严格共面时，侧壁会抖出一圈锯齿 */
-  const fr=panelFrame(CORK.w,CORK.h,CORK.bar,.058,propMat('#c0a37c',.80,.03));
-  fr.position.z=-.002; g.add(fr);
+  face.position.set(0,MEMO.cy,.056); g.add(face);
+  /* 外框沿墙面再压进 2 mm：与墙面严格共面时侧壁会抖出一圈锯齿 */
+  const fr=panelFrame(MEMO.w,MEMO.h,MEMO.bar,.062,propMat('#c0a37c',.80,.03));
+  fr.position.set(0,MEMO.cy,-.002); g.add(fr);
+
+  const x0=-(MEMO.w/2-MEMO.bar)+MEMO.left+MEMO.gap;      // 第一列剪报的左沿（让开左侧年份签）
+  MEMO_ITEMS.forEach((it,i)=>{
+    const col=i%MEMO.cols, row=(i/MEMO.cols)|0;
+    const x=x0+MEMO.cw/2+col*(MEMO.cw+MEMO.cg);
+    const y=MEMO.cy+(1-row)*(MEMO.ch+MEMO.rg);
+    const t=memoCardTex(it); t.paint();
+    const m=new THREE.Mesh(
+      new THREE.PlaneGeometry(MEMO.cw*(MC.w+MC.mar*2)/MC.w,MEMO.ch*(MC.h+MC.mar*2)/MC.h),
+      new THREE.MeshBasicMaterial({map:t.tex,transparent:true,depthWrite:false,toneMapped:true}));
+    m.position.set(x,y+it.dy,.062+(i%4)*0.0015);
+    m.rotation.z=it.r*Math.PI/180;
+    g.add(m);
+    if(FRAME_IMAGES) loadLate(it.id,()=>t.paint());
+  });
+
+  MEMO_ROWS.forEach((yr,row)=>{
+    const y=MEMO.cy+(1-row)*(MEMO.ch+MEMO.rg);
+    const x=-(MEMO.w/2-MEMO.bar)+MEMO.tagW/2+0.03;
+    const tg=memoYearTex(yr); tg.paint();
+    const m=new THREE.Mesh(new THREE.PlaneGeometry(MEMO.tagW,MEMO.tagH),
+      new THREE.MeshBasicMaterial({map:tg.tex,transparent:true,toneMapped:true}));
+    m.position.set(x,y,.062); g.add(m);
+  });
 }
 
 /* ============ C. 照片墙留言板：1.2×1.8 米白板 + 拍立得 ============ */
@@ -2428,8 +2510,8 @@ function hallDress(nearOnly){
     hallDivider( 1,z,YEARS[7+k].a,YEARS[7+k+1].a);
   }
   for(let k=0;k<7;k++) hallHang(-60.7-k*6.4, k%2?1:-1, k%2);
-  hallPlant(-3.45,-99.18,1.30);
-  hallPlant( 3.45,-99.18,3.90);
+  hallPlant(-4.34,-99.52,1.30);           // 摆到尽头墙左右角落，把正墙让给剪报墙
+  hallPlant( 4.34,-99.52,3.90);
   YEARS.forEach((Y,j)=>{
     if(nearOnly && j!==0 && j!==7) return;
     const side=j<7?-1:1, k=j<7?j:j-7, zc=ZONE_Z[k];
@@ -2510,7 +2592,9 @@ function buildHall(){
   box(0.05,3.05,0.06,-HALF_W+0.03,1.52,H_Z0-0.02,MAT.trim);
   box(0.05,3.05,0.06, HALF_W-0.03,1.52,H_Z0-0.02,MAT.trim);
   const far=plane(H_HW*2,H_H,MAT.wall); far.position.set(0,H_H/2,H_Z1);
-  const farSign=texPlane(5.2,0.7,textTexture('2010 ——— 2023',44,'#2a5b5c',1024,128),0,H_H-1.4,H_Z1+0.05,0);
+  /* 尽头墙：两侧年份展区停在 2023，这里接上 2024—2026 的剪报墙 */
+  memoWall();
+  const farSign=texPlane(4.8,0.62,textTexture('2024 ——— 2026',42,'#2a5b5c',1024,132),0,4.78,H_Z1+0.05,0);
   farSign.material.transparent=true;
 
   // 入口内侧题记
@@ -2729,7 +2813,8 @@ function hallForecourt(){
 
   // 远端墙 + 年份题字：门洞里必须看得见底，否则就是一个白洞
   const farW=plane(H_HW*2,H_H,MAT.wall); farW.position.set(0,H_H/2,z1);
-  const farS=texPlane(5.2,0.7,textTexture('2010 ——— 2023',44,'#2a5b5c',1024,128),0,H_H-1.4,z1+0.05,0);
+  memoWall();
+  const farS=texPlane(4.8,0.62,textTexture('2024 ——— 2026',42,'#2a5b5c',1024,132),0,4.78,z1+0.05,0);
   farS.material.transparent=true;
 
   // 最近的两个年份展区（左手 2010 / 右手 2017）：站到门口就能认出这是大展厅
