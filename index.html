@@ -629,6 +629,39 @@ function loadArt(id,k,cb){
   im.onerror=()=>{ ART_BAD[key]=1; done(null); };
   im.src='assets/memes/art/'+key+'.jpg';
 }
+
+/* 年份影像：assets/years/<year>-<k>.jpg —— 每个年份三张，取当年真正流传开的梗，
+   不再借用展厅图（以前按 DATA 里的年份过滤，2010~2015 全是空位，2016 起又和展厅重复）。 */
+const YEAR_IMG={}, YEAR_BAD={}, YEAR_WAIT={}, YEAR_LOADING={};
+function loadYear(y,k,cb){
+  const key=y+'-'+k;
+  if(YEAR_IMG[key]){ cb(YEAR_IMG[key]); return; }
+  if(YEAR_BAD[key]){ cb(null); return; }
+  (YEAR_WAIT[key]=YEAR_WAIT[key]||[]).push(cb);
+  if(YEAR_LOADING[key]) return;
+  YEAR_LOADING[key]=1;
+  const im=new Image();
+  const done=v=>{ YEAR_LOADING[key]=0; (YEAR_WAIT[key]||[]).forEach(f=>f(v)); YEAR_WAIT[key]=[]; };
+  im.onload=()=>{ YEAR_IMG[key]=im; done(im); };
+  im.onerror=()=>{ YEAR_BAD[key]=1; done(null); };
+  im.src='assets/years/'+key+'.jpg';
+}
+
+/* 走廊尽头的八幅：assets/end/<n>.jpg —— 与 23 个展厅、与年份长栏都不重复的独立梗，
+   走到门口前这一段，读的是"梗从哪一年来"，而不是再复述一遍各厅的首图。 */
+const END_IMG={}, END_BAD={}, END_WAIT={}, END_LOADING={};
+function loadEnd(n,cb){
+  if(END_IMG[n]){ cb(END_IMG[n]); return; }
+  if(END_BAD[n]){ cb(null); return; }
+  (END_WAIT[n]=END_WAIT[n]||[]).push(cb);
+  if(END_LOADING[n]) return;
+  END_LOADING[n]=1;
+  const im=new Image();
+  const done=v=>{ END_LOADING[n]=0; (END_WAIT[n]||[]).forEach(f=>f(v)); END_WAIT[n]=[]; };
+  im.onload=()=>{ END_IMG[n]=im; done(im); };
+  im.onerror=()=>{ END_BAD[n]=1; done(null); };
+  im.src='assets/end/'+n+'.jpg';
+}
 /* 查不到影像资料的梗：做成统一的"档案待补"卡，而不是留一块彩色色块 */
 function drawPoster(g,w,h,d,idx,img,missing){
   const bandH=372;
@@ -1190,17 +1223,21 @@ function buildCorridor(){
      左右各四联竖向画框，画心是真实的近年梗图 —— 走到尽头前先看一遍照片，
      再推门进时间轴大展厅。取图仍走 loadMeme，缺图自动落"影像待补"卡。 */
   {
-    const railA=[], railB=[];
-    for(let k=0;k<4;k++){
-      /* 走廊尽头的四联：一间一幅，取该厅的专属影像首图（缺失自动退回主图） */
-      const mk=j=>{ const d=DATA[j]; return d?{id:d.id,num:String(j+1).padStart(2,'0'),
-        name:d.name,art:{id:d.id,k:1}}:null; };
-      const a=mk(DATA.length-8+k), b=mk(DATA.length-4+k);
-      if(a) railA.push(a);
-      if(b) railB.push(b);
-    }
-    imageRail(-1,HALF_W,-49.70,railA,4.30);
-    imageRail( 1,HALF_W,-49.70,railB,4.30);
+    /* 八幅讲的是"梗年鉴"的前八站：2010→2015 四幅在左墙，2017→2018 四幅在右墙。
+       全部是与 23 个展厅、与年份长栏都不重复的独立梗（assets/end/<n>.jpg），
+       展签上打年份，把这段走廊接进尽头的时间轴。 */
+    const END_SET=[
+      {n:1,y:'2010',name:'神马都是浮云'},
+      {n:2,y:'2011',name:'hold住'},
+      {n:3,y:'2012',name:'元芳你怎么看'},
+      {n:4,y:'2013',name:'不明觉厉'},
+      {n:5,y:'2014',name:'doge 神烦狗'},
+      {n:6,y:'2015',name:'主要看气质'},
+      {n:7,y:'2017',name:'皮皮虾我们走'},
+      {n:8,y:'2018',name:'真香'}
+    ].map(o=>({end:o.n,num:o.y,year:o.y,name:o.name,hi:null,r:END_R[o.n]||1}));
+    imageRail(-1,HALF_W,-49.70,END_SET.slice(0,4),4.30);
+    imageRail( 1,HALF_W,-49.70,END_SET.slice(4),4.30);
   }
 
   // 门垛上的展柜
@@ -1479,8 +1516,9 @@ RAIL_L.oh=RAIL_L.ch+RAIL.bar*2;
 /* 每张专属影像的原图宽高比（assets/memes/art/<id>-<k>.jpg 实测，构建时量好写死）。
    运行时不必等图加载完就能定框型，不会出现"先竖框后换横框"的跳动。
    某位缺失（还没配图）就当 1，落竖框。 */
-const ART_R={'chuangguan-1':0.75,'chuangguan-2':1.38,'chuangguan-3':1.33,'dingzhen-1':0.78,'dingzhen-2':1.60,'dingzhen-3':1.11,'heqiliao-1':1.46,'heqiliao-2':1.00,'heqiliao-3':1.00,'houyan-1':1.07,'houyan-2':1.78,'houyan-3':1.35,'huaqiang-1':1.60,'huaqiang-2':1.15,'huaqiang-3':0.74,'jinimei-1':1.00,'jinimei-2':1.69,'jinimei-3':1.60,'jinkela-1':0.70,'jinkela-2':1.60,'jinkela-3':1.60,'jitang-1':1.01,'jitang-2':1.60,'jitang-3':1.41,'jiuzhuan-1':1.11,'jiuzhuan-2':1.00,'jiuzhuan-3':1.50,'kangshen-1':1.60,'kangshen-2':0.56,'kangshen-3':1.78,'koushui-1':0.90,'koushui-2':1.60,'koushui-3':1.35,'lanlanlu-1':1.21,'lanlanlu-2':1.60,'lanlanlu-3':1.34,'lanshou-1':1.00,'lanshou-2':1.00,'lanshou-3':1.06,'leidian-1':1.37,'leidian-2':1.33,'leidian-3':1.33,'libogang-1':1.30,'libogang-2':1.45,'libogang-3':1.78,'nailong-1':1.00,'nailong-2':1.04,'nailong-3':1.00,'oligei-1':1.00,'oligei-2':1.00,'oligei-3':0.99,'xiaoniao-1':0.59,'xiaoniao-2':0.94,'xiaoniao-3':1.00,'xigai-1':1.26,'xigai-2':1.00,'xigai-3':1.19,'yanpai-1':0.56,'yanpai-2':1.00,'yanpai-3':0.75,'yemen-1':1.16,'yemen-2':1.78,'yemen-3':0.75,'yyds-1':1.00,'yyds-3':1.56,'zhidou-1':1.73,'zhidou-2':1.00,'zhidou-3':1.10,'chuangguan-4':0.95,'dingzhen-4':0.80,'heqiliao-4':0.80,'houyan-4':1.23,'huaqiang-4':0.90,'jinimei-4':0.55,'jinkela-4':0.74,'jitang-4':1.09,'jiuzhuan-4':0.73,'kangshen-4':0.75,'koushui-4':0.67,'lanlanlu-4':1.15,'lanshou-4':0.84,'leidian-4':1.00,'libogang-4':0.61,'nailong-4':1.00,'oligei-4':1.00,'xiaoniao-4':0.95,'xigai-4':0.75,'yanpai-4':0.56,'yemen-4':0.75,'yyds-4':0.72,'zhidou-4':1.73};
-const MAIN_R={'chuangguan':1.87,'dingzhen':0.87,'heqiliao':1.00,'houyan':1.78,'huaqiang':1.08,'jinimei':0.99,'jinkela':1.50,'jitang':1.77,'jiuzhuan':1.78,'kangshen':1.63,'koushui':1.70,'lanlanlu':0.89,'lanshou':1.11,'leidian':1.33,'libogang':1.34,'nailong':1.87,'oligei':0.78,'xiaoniao':1.60,'xigai':0.60,'yanpai':1.33,'yemen':1.78,'yyds':0.75,'zhidou':1.92};   // 各厅主图（原始影像）宽高比
+const ART_R={'chuangguan-1':0.75,'chuangguan-2':1.38,'chuangguan-3':1.33,'chuangguan-4':1.33,'dingzhen-1':0.78,'dingzhen-2':1.60,'dingzhen-3':1.11,'dingzhen-4':1.00,'heqiliao-1':1.46,'heqiliao-2':1.00,'heqiliao-3':1.00,'heqiliao-4':0.80,'houyan-1':1.07,'houyan-2':1.78,'houyan-3':1.35,'houyan-4':1.23,'huaqiang-1':1.60,'huaqiang-2':1.15,'huaqiang-3':0.74,'huaqiang-4':0.90,'jinimei-1':1.00,'jinimei-2':1.69,'jinimei-3':1.60,'jinimei-4':0.55,'jinkela-1':0.70,'jinkela-2':1.60,'jinkela-3':1.60,'jinkela-4':0.74,'jitang-1':1.01,'jitang-2':1.60,'jitang-3':1.41,'jitang-4':1.09,'jiuzhuan-1':1.11,'jiuzhuan-2':1.00,'jiuzhuan-3':1.50,'jiuzhuan-4':0.73,'kangshen-1':1.60,'kangshen-2':0.56,'kangshen-3':1.78,'kangshen-4':0.75,'koushui-1':1.78,'koushui-2':1.60,'koushui-3':1.35,'koushui-4':0.67,'lanlanlu-1':1.21,'lanlanlu-2':1.60,'lanlanlu-3':1.34,'lanlanlu-4':1.15,'lanshou-1':1.00,'lanshou-2':1.00,'lanshou-3':1.06,'lanshou-4':0.84,'leidian-1':1.37,'leidian-2':1.33,'leidian-3':1.79,'leidian-4':1.00,'libogang-1':1.30,'libogang-2':1.45,'libogang-3':1.78,'libogang-4':0.61,'nailong-1':1.00,'nailong-2':1.04,'nailong-3':1.00,'nailong-4':1.00,'oligei-1':1.00,'oligei-2':1.00,'oligei-3':0.99,'oligei-4':1.00,'xiaoniao-1':0.59,'xiaoniao-2':0.94,'xiaoniao-3':1.00,'xiaoniao-4':0.95,'xigai-1':1.26,'xigai-2':1.00,'xigai-3':1.19,'xigai-4':0.75,'yanpai-1':0.56,'yanpai-2':1.00,'yanpai-3':0.75,'yanpai-4':1.69,'yemen-1':1.16,'yemen-2':1.78,'yemen-3':0.75,'yemen-4':0.75,'yyds-1':1.00,'yyds-2':1.50,'yyds-3':2.00,'yyds-4':1.42,'zhidou-1':1.73,'zhidou-2':1.00,'zhidou-3':1.10,'zhidou-4':1.12};
+const MAIN_R={'chuangguan':1.87,'dingzhen':0.87,'heqiliao':1.00,'houyan':1.78,'huaqiang':1.08,'jinimei':0.99,'jinkela':1.50,'jitang':1.77,'jiuzhuan':1.78,'kangshen':1.63,'koushui':1.70,'lanlanlu':0.89,'lanshou':1.11,'leidian':1.33,'libogang':1.34,'nailong':1.87,'oligei':0.78,'xiaoniao':1.60,'xigai':0.60,'yanpai':1.33,'yemen':1.78,'yyds':1.56,'zhidou':1.92};   // 各厅主图（原始影像）宽高比
+const END_R={1:0.66,2:1.77,3:0.99,4:0.48,5:1.10,6:0.66,7:1.00,8:1.00};  // 走廊尽头八幅
 const RAIL_LAND=1.45;          // 原图比超过这个值（约 3:2 以上）就给横框
 const LAB_Y=RAIL.y-RAIL.oh/2-0.058;   // 展签基线：一律按竖框下沿算，横框也用它
 
@@ -1579,14 +1617,19 @@ function railPhotoTexture(item,R){
   tex.colorSpace=THREE.SRGBColorSpace;
   tex.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
   const meta=item?{no:item.num,name:item.name,hi:item.hi,
-    year:((DATA.find(d=>d.id===(item.art?item.art.id:item.id))||{}).year)||''}:null;
+    year:item.year||((DATA.find(d=>d.id===(item.art?item.art.id:item.id))||{}).year)||''}:null;
   const paint=img=>{
     /* 已配图：真图，或加载失败落"影像待补"；图注跟画心一起重绘 */
     if(item) drawRailPhoto(g,W,H,img,meta);
     else drawFrameEmpty(g,W,H,'IMAGE  SLOT');
     tex.needsUpdate=true;
   };
-  if(item && item.art){
+  if(item && item.end){
+    /* 走廊尽头独立影像：缺图落"影像待补"，不退回任何展厅图（避免与展厅重复） */
+    if(!FRAME_IMAGES){ paint(null); return tex; }
+    paint(END_IMG[item.end]||null);
+    loadEnd(item.end,img=>paint(img));
+  } else if(item && item.art){
     /* 本厅专属影像：先给主图占位（不闪白），专属图到了再覆盖 */
     paint(MEME_IMG[item.art.id]||null);
     loadArt(item.art.id,item.art.k,img=>{
@@ -1622,7 +1665,7 @@ function imageRail(side,RW,cz,items,maxW){
   const ry=side<0?Math.PI/2:-Math.PI/2;
   /* 逐幅按原图比例选框型：横图进横框、竖图进竖框，整组仍按中心线对齐 */
   const plan=items.map(it=>{
-    const r=(it.art&&ART_R[it.art.id+'-'+it.art.k])||1;
+    const r=it.r!=null?it.r:((it.art&&ART_R[it.art.id+'-'+it.art.k])||1);
     return {it,R:r>RAIL_LAND?RAIL_L:RAIL};
   });
   /* 墙段预算：主展板到后墙之间净宽只有 3.5 m，三幅加起来不能顶到展板边。
@@ -1867,7 +1910,26 @@ function photoBoard(side,z){
 /* ============ D. 年份图片长栏：2.2×0.7，三张等宽小图 ============ */
 const STRIP={w:2.20,h:0.70,bar:0.035,sw:0.62,sh:0.52,gap:0.08,y:3.00};
 RAIL.slotPitch=STRIP.sw+STRIP.gap;
-function stripSlotTexture(item,year){
+function drawStripPhoto(g,w,h,img){
+  /* 长栏小图（0.62×0.52）只有巴掌大：比例差在 1.55 以内就中心裁切铺满，
+     差得太多才完整放入（长图/超宽图切掉字幕就没法读了）。 */
+  if(!img){ drawFrameEmpty(g,w,h,'IMAGE  SLOT'); return; }
+  const r=img.width/img.height, sr=w/h;
+  g.fillStyle='#f6f3ea'; g.fillRect(0,0,w,h);
+  if(Math.max(r/sr,sr/r)<1.55){
+    let sw,sh,sx,sy;
+    if(r>sr){ sh=img.height; sw=sh*sr; sx=(img.width-sw)/2; sy=0; }
+    else    { sw=img.width;  sh=sw/sr; sx=0; sy=(img.height-sh)*0.42; }
+    g.drawImage(img,sx,sy,sw,sh,0,0,w,h);
+  }else{
+    const pad=Math.max(3,Math.round(Math.min(w,h)*0.035));
+    const k=Math.min((w-pad*2)/img.width,(h-pad*2)/img.height);
+    const dw=img.width*k, dh=img.height*k;
+    g.drawImage(img,(w-dw)/2,(h-dh)/2,dw,dh);
+  }
+  g.strokeStyle='rgba(30,42,44,.22)'; g.lineWidth=1; g.strokeRect(.5,.5,w-1,h-1);
+}
+function stripSlotTexture(year,k){
   const W=256,H=216;
   const c=document.createElement('canvas'); c.width=W; c.height=H;
   const g=c.getContext('2d');
@@ -1876,17 +1938,15 @@ function stripSlotTexture(item,year){
   tex.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
   /* 缺图（或该年本来就没有影像词条）→ 同一张"影像待补"档案卡 */
   const paint=img=>{
-    if(item) drawRailPhoto(g,W,H,img);        // 已配图：真图，或加载失败落"影像待补"
-    else drawFrameEmpty(g,W,H,year+' · IMAGE  SLOT');
+    drawStripPhoto(g,W,H,img);                // 有图：裁切/含入；无图：同一个"影像待补"卡
     tex.needsUpdate=true;
   };
-  paint(item?(MEME_IMG[item.id]||null):null);
-  if(item) loadMeme(item.id,img=>paint(img));
+  if(!FRAME_IMAGES){ paint(null); return tex; }   // 全局开关：关掉时整栏退回"影像待补"
+  paint(YEAR_IMG[year+'-'+k]||null);
+  loadYear(year,k,img=>paint(img));
   return tex;
 }
 function yearStrip(side,zc,Y,j){
-  const yStr=String(Y.y);
-  const ent=FRAME_IMAGES?DATA.filter(d=>d.year===yStr).slice(0,3):[];
   const ry=side>0?-Math.PI/2:Math.PI/2;
   /* 卡纸背板（开口 2.13×0.63） */
   box(0.018,STRIP.h-STRIP.bar*2-0.004,STRIP.w-STRIP.bar*2-0.004,
@@ -1895,9 +1955,9 @@ function yearStrip(side,zc,Y,j){
   const fr=panelFrame(STRIP.w,STRIP.h,STRIP.bar,0.052,MAT.frame);
   fr.position.set(side*(H_HW+0.002),STRIP.y,zc); fr.rotation.y=ry; world.add(fr);
   /* 三张等宽小图，图间 0.08；左墙的 z 轴是反的，按 side 调序，读起来才是"由左到右" */
-  for(let k=0;k<3;k++){
-    texPlane(STRIP.sw,STRIP.sh,stripSlotTexture(ent[k]||null,Y.y),
-      side*(H_HW-0.048),STRIP.y,zc+(side>0?(k-1):(1-k))*RAIL.slotPitch,ry);
+  for(let k=1;k<=3;k++){
+    texPlane(STRIP.sw,STRIP.sh,stripSlotTexture(Y.y,k),
+      side*(H_HW-0.048),STRIP.y,zc+(side>0?(k-2):(2-k))*RAIL.slotPitch,ry);
   }
   /* 栏顶一条 accent 细条：贴在外框前沿的上沿，压成一条 4.5 cm 的色线，
      从下方仰看也能读到（贴墙放会被框沿完全挡住） */
